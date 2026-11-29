@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Search, UserPlus, X } from 'lucide-react';
+import { Search, UserPlus, X, Play } from 'lucide-react';
 import { participantService } from '../services/api';
+import { olcumOturumuAc } from '../services/soruPlani';
 
 export type Katilimci = {
   id: number;
@@ -18,14 +19,36 @@ const badge: Record<string, string> = {
   Beklemede: 'bg-amber-50 text-amber-600 ring-amber-200',
 };
 
-export const Participants: React.FC = () => {
+interface ParticipantsProps {
+  onGoToMeasure?: () => void;
+}
+
+export const Participants: React.FC<ParticipantsProps> = ({ onGoToMeasure }) => {
   const [katilimcilar, setKatilimcilar] = useState<Katilimci[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
   const [q, setQ] = useState('');
+  const [olcumBaslayan, setOlcumBaslayan] = useState<number | null>(null);
+  const [olcumHatasi, setOlcumHatasi] = useState('');
+
+  // "Ölç": seçilen kişi için hazır sorularla oturum açıp doğrudan Canlı Ölçüm'e geçer
+  const dogrudanOlc = async (katilimciId: number) => {
+    setOlcumBaslayan(katilimciId);
+    setOlcumHatasi('');
+    try {
+      await olcumOturumuAc(katilimciId);
+      onGoToMeasure?.();
+    } catch (err) {
+      console.error('Ölçüm oturumu açılamadı:', err);
+      setOlcumHatasi('Ölçüm oturumu açılamadı. Backend sunucusu açık mı?');
+    } finally {
+      setOlcumBaslayan(null);
+    }
+  };
 
   // Modal ve Form State'leri
   const [isModalOpen, setIsModalOpen] = useState(false);
-  const [adSoyad, setAdSoyad] = useState('');
+  const [ad, setAd] = useState('');
+  const [soyad, setSoyad] = useState('');
   const [yas, setYas] = useState<number | ''>('');
   const [cinsiyet, setCinsiyet] = useState('Erkek');
   const [submitting, setSubmitting] = useState(false);
@@ -52,18 +75,20 @@ export const Participants: React.FC = () => {
   // 2. Yeni Katılımcı Ekleme Fonksiyonu
   const handleAddParticipant = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!adSoyad || !yas) return;
+    if (!ad.trim() || !soyad.trim() || !yas) return;
 
     setSubmitting(true);
     try {
       await participantService.create({
-        ad_soyad: adSoyad,
+        ad: ad.trim(),
+        soyad: soyad.trim(),
         yas: Number(yas),
         cinsiyet: cinsiyet,
       });
 
       // Formu sıfırla ve modalı kapat
-      setAdSoyad('');
+      setAd('');
+      setSoyad('');
       setYas('');
       setCinsiyet('Erkek');
       setIsModalOpen(false);
@@ -128,6 +153,9 @@ export const Participants: React.FC = () => {
         </div>
 
         <div className="overflow-x-auto">
+          {olcumHatasi && (
+            <p className="mb-3 rounded-xl bg-rose-50 px-3 py-2 text-xs font-medium text-rose-700">{olcumHatasi}</p>
+          )}
           {loading ? (
             <div className="py-8 text-center text-xs text-gray-400">Veriler yükleniyor...</div>
           ) : (
@@ -138,6 +166,7 @@ export const Participants: React.FC = () => {
                   <th className="pb-3 font-bold">Oturum Sayısı</th>
                   <th className="pb-3 font-bold">Yaş / Cinsiyet</th>
                   <th className="pb-3 font-bold">Durum</th>
+                  <th className="pb-3" />
                 </tr>
               </thead>
               <tbody>
@@ -158,11 +187,22 @@ export const Participants: React.FC = () => {
                         {r.status || 'Aktif'}
                       </span>
                     </td>
+                    <td className="py-3.5 text-right">
+                      <button
+                        type="button"
+                        onClick={() => dogrudanOlc(r.id)}
+                        disabled={olcumBaslayan !== null || !onGoToMeasure}
+                        title="Bu kişi için oturum açıp Canlı Ölçüm'e geç (hazır sorularla)"
+                        className="inline-flex items-center gap-1.5 rounded-xl bg-brand-orange px-3.5 py-2 text-xs font-bold text-white transition hover:bg-orange-500 disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer"
+                      >
+                        <Play size={13} /> {olcumBaslayan === r.id ? 'Açılıyor…' : 'Ölç'}
+                      </button>
+                    </td>
                   </tr>
                 ))}
                 {rows.length === 0 && (
                   <tr>
-                    <td colSpan={4} className="py-8 text-center text-xs text-gray-400">
+                    <td colSpan={5} className="py-8 text-center text-xs text-gray-400">
                       Sonuç bulunamadı.
                     </td>
                   </tr>
@@ -188,18 +228,33 @@ export const Participants: React.FC = () => {
             </div>
 
             <form onSubmit={handleAddParticipant} className="space-y-4">
-              <div>
-                <label className="block text-xs font-bold uppercase tracking-wider text-gray-500 mb-1">
-                  Ad Soyad
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={adSoyad}
-                  onChange={(e) => setAdSoyad(e.target.value)}
-                  placeholder="Örn: Ali Yılmaz"
-                  className="w-full rounded-xl border border-gray-200 bg-gray-50/60 p-3 text-sm outline-none transition focus:border-brand-orange focus:bg-white"
-                />
+              <div className="grid grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-xs font-bold uppercase tracking-wider text-gray-500 mb-1">
+                    Ad
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={ad}
+                    onChange={(e) => setAd(e.target.value)}
+                    placeholder="Örn: Ali"
+                    className="w-full rounded-xl border border-gray-200 bg-gray-50/60 p-3 text-sm outline-none transition focus:border-brand-orange focus:bg-white"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold uppercase tracking-wider text-gray-500 mb-1">
+                    Soyad
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={soyad}
+                    onChange={(e) => setSoyad(e.target.value)}
+                    placeholder="Örn: Yılmaz"
+                    className="w-full rounded-xl border border-gray-200 bg-gray-50/60 p-3 text-sm outline-none transition focus:border-brand-orange focus:bg-white"
+                  />
+                </div>
               </div>
 
               <div className="grid grid-cols-2 gap-4">

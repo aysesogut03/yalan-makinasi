@@ -143,6 +143,7 @@ yalanmakinesi/
 | ESP32 dili | C++ (Arduino) | Öneri |
 | ESP32 ile bilgisayar arası bağlantı | USB seri | Öneri; kesinleşmedi |
 | Kod paylaşımı | Ortak git deposu | Kararlaştırıldı, açılacak |
+| Veri tabanı | PostgreSQL, Supabase'te (Frankfurt); internet yoksa yerel SQLite | Kuruldu: [backend/README.md](backend/README.md) |
 
 ## 10. Açık konular
 
@@ -158,4 +159,5 @@ yalanmakinesi/
 | Katman | Belge |
 |---|---|
 | 1. ESP32 ve sensörler, 2. Veri hattı | [veri_hatti/README.md](veri_hatti/README.md) |
+| Backend ve veri tabanı | [backend/README.md](backend/README.md) |
 | Diğerleri | Her grup kendi klasöründe yazacak |

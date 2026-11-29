@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
-import { participantService, sessionService } from '../services/api';
+import { participantService } from '../services/api';
+import { BILINEN_SORULAR, MERAK_EDILEN_SORULAR, olcumOturumuAc, planOlustur } from '../services/soruPlani';
 
 interface NewSessionProps {
   onGoToMeasure: () => void;
@@ -11,17 +12,8 @@ interface Katilimci {
   tc_no?: string;
 }
 
-const KNOWN_QUESTIONS = [
-  'Adın ekranda yazan ad mı?',
-  'Bugün bu oturuma katılmayı kabul ediyor musun?',
-  'Şu anda burada mısın?',
-  'Bu bir test oturumu mu?',
-];
-
-const INITIAL_CURIOUS = [
-  'Bu deney ortamında kendini rahat hissediyor musun?',
-  'Şu anda bir soru daha yanıtlamak ister misin?',
-];
+const KNOWN_QUESTIONS = BILINEN_SORULAR;
+const INITIAL_CURIOUS = MERAK_EDILEN_SORULAR;
 
 const Pill: React.FC = () => (
   <span className="shrink-0 rounded-full bg-brand-yellow/70 px-3 py-1 text-[10px] font-bold text-yellow-900 ring-1 ring-yellow-300/60">
@@ -82,16 +74,9 @@ export const NewSession: React.FC<NewSessionProps> = ({ onGoToMeasure }) => {
     setError('');
 
     try {
-        const sonuc = await sessionService.createSession({
-        katilimci_id: Number(participant),
-        test_adi: 'Poligraf Biyosinyal Oturumu',
-        notlar: `Hazırlanan Soru Sayısı: ${KNOWN_QUESTIONS.length + curious.length}`,
-        ortalama_bpm: 0,
-        ortalama_gsr: 0,
-        yalan_skoru: 0,
-      });
-
-         sessionStorage.setItem('aktifOturumId', sonuc?.data?.kayit_id ?? '');
+      // Canlı Ölçüm'de sırayla sorulacak liste: önce bilinen cevaplı sorular (nötr,
+      // kalibrasyon), sonra merak edilen sorular (asıl). Türler ölçüm ekranında değiştirilebilir.
+      await olcumOturumuAc(Number(participant), planOlustur(KNOWN_QUESTIONS, curious));
       onGoToMeasure();
     } catch (err: any) {
       console.error('Oturum başlatılırken hata oluştu:', err);
@@ -210,7 +195,8 @@ export const NewSession: React.FC<NewSessionProps> = ({ onGoToMeasure }) => {
           <section className="rounded-2xl border border-gray-100 bg-white p-6 shadow-card">
             <h3 className="mb-2 text-lg font-bold text-brand-navy">Deneysel gözlem</h3>
             <p className="mb-5 text-xs leading-relaxed text-gray-500">
-              Önce ölçüm ekranında kalibrasyon yapın. Dört bilinen soru tamamlanınca merak edilen sorular açılır.
+              Ölçüm ekranında önce 1 dakikalık kalibrasyon yapılır. Ardından bu sayfadaki sorular sırayla
+              ekrana gelir: önce dört bilinen soru, sonra merak edilen sorular. Her sorudan sonra 15 saniye beklenir.
             </p>
             <button
               type="button"

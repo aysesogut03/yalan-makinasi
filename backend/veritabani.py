@@ -1,0 +1,340 @@
+# VERİTABANI: Katılımcılar, oturumlar ve sorular burada tutulur.
+#
+# Nerede?
+#   - backend/.env dosyasında DATABASE_URL varsa: ekibin ortak PostgreSQL veritabanı
+#     (Supabase). Bütün ekip aynı verileri görür.
+#   - Yoksa: bu bilgisayardaki SQLite dosyası (backend/yalan_makinesi.db). İnternet
+#     yokken ya da denemeler için.
+#   Kod ikisinde de aynı çalışır; SQL'deki küçük farklar aşağıda bu dosyada ele alınır.
+#
+# Ham sinyaller (GSR, atımlar) burada DEĞİL, veri hattının kayitlar/<tarih>/
+# klasöründeki CSV'lerdedir; oturum tablosu o klasörün adını tutar.
+#
+# Tablolar:
+#   katilimcilar  kim test edildi
+#   oturumlar     bir katılımcının bir testi: normal (kalibrasyon) değerleri, özetler, yalan oranı
+#   sorular       oturumda sorulan her soru: ne zaman soruldu, cevap, tepki ve karar
+#
+# Zamanlar Unix saniyesidir (bilgisayar saati); veri hattı CSV'lerindeki "t" ile aynı saattir.
+
+import os
+import sqlite3
+import time
+from contextlib import contextmanager
+from pathlib import Path
+
+try:
+    from dotenv import load_dotenv
+    load_dotenv(Path(__file__).resolve().parent / ".env")
+except ImportError:
+    pass
+
+VARSAYILAN_SQLITE_YOLU = Path(__file__).resolve().parent / "yalan_makinesi.db"
+
+# SQLite ve PostgreSQL için ortak şema; yalnızca otomatik artan kimlik ve sayı türü farklı.
+_SEMA = """
+CREATE TABLE IF NOT EXISTS katilimcilar (
+    id          {kimlik},
+    ad          TEXT    NOT NULL,
+    soyad       TEXT    NOT NULL,
+    yas         INTEGER,
+    cinsiyet    TEXT,
+    notlar      TEXT,
+    olusturma   {ondalik} NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS oturumlar (
+    id              {kimlik},
+    kayit_id        TEXT    NOT NULL UNIQUE,
+    katilimci_id    INTEGER NOT NULL REFERENCES katilimcilar(id) ON DELETE CASCADE,
+    test_adi        TEXT,
+    notlar          TEXT,
+    klasor_adi      TEXT,
+    baslangic       {ondalik} NOT NULL,
+    bitis           {ondalik},
+    sure_sn         {ondalik},
+    durum           TEXT    NOT NULL DEFAULT 'devam' CHECK (durum IN ('devam', 'bitti')),
+    ortalama_bpm    {ondalik},
+    ortalama_gsr    {ondalik},
+    normal_bpm      {ondalik},
+    normal_bpm_std  {ondalik},
+    normal_gsr      {ondalik},
+    normal_gsr_std  {ondalik},
+    yalan_orani     {ondalik},
+    yalan_skoru     {ondalik}
+);
+
+CREATE TABLE IF NOT EXISTS sorular (
+    id           {kimlik},
+    oturum_id    INTEGER NOT NULL REFERENCES oturumlar(id) ON DELETE CASCADE,
+    sira         INTEGER NOT NULL,
+    metin        TEXT    NOT NULL,
+    tur          TEXT    NOT NULL CHECK (tur IN ('notr', 'kontrol', 'asil')),
+    t            {ondalik} NOT NULL,
+    sure_sn      {ondalik},
+    cevap        TEXT    CHECK (cevap IN ('evet', 'hayir')),
+    gsr_tepki    {ondalik},
+    nabiz_tepki  {ondalik},
+    skor         {ondalik},
+    tepki_var    INTEGER,
+    UNIQUE (oturum_id, sira)
+);
+
+CREATE INDEX IF NOT EXISTS ix_oturumlar_katilimci ON oturumlar(katilimci_id);
+CREATE INDEX IF NOT EXISTS ix_sorular_oturum ON sorular(oturum_id);
+"""
+# Sütunların anlamı:
+#   oturumlar.klasor_adi        veri_hatti/kayitlar/ altındaki CSV klasörü
+#   oturumlar.normal_*          kalibrasyon: kişinin normal değerleri (dinlenme / nötr sorular)
+#   oturumlar.yalan_orani       tepki verilen asıl soru / asıl soru (0-1)
+#   oturumlar.yalan_skoru       0-100, arayüzde gösterilen skor
+#   sorular.t                   sorulduğu an (Unix saniye)
+#   sorular.sure_sn             ölçüm başından beri geçen süre (gösterim için)
+#   sorular.gsr_tepki/nabiz_tepki  soru sonrası artış, normal değerlere göre z-skoru
+#   sorular.tepki_var           1: belirgin tepki, 0: yok, NULL: henüz analiz edilmedi
+
+OTURUM_SONUC_ALANLARI = {
+    "ortalama_bpm", "ortalama_gsr", "sure_sn",
+    "normal_bpm", "normal_bpm_std", "normal_gsr", "normal_gsr_std",
+    "yalan_orani", "yalan_skoru", "klasor_adi",
+}
+SORU_ANALIZ_ALANLARI = {"gsr_tepki", "nabiz_tepki", "skor", "tepki_var"}
+
+
+def veritabani_adresi() -> str | None:
+    """PostgreSQL adresi (.env'deki DATABASE_URL); yoksa None ve SQLite kullanılır."""
+    adres = os.environ.get("DATABASE_URL", "").strip()
+    return adres or None
+
+
+def postgres_mi() -> bool:
+    return veritabani_adresi() is not None
+
+
+def sqlite_yolu() -> Path:
+    return Path(os.environ.get("YALAN_MAKINESI_DB", VARSAYILAN_SQLITE_YOLU))
+
+
+def nerede() -> str:
+    """İnsan için kısa açıklama (şifre gösterilmez)."""
+    if postgres_mi():
+        adres = veritabani_adresi()
+        sunucu = adres.split("@", 1)[-1].split("/", 1)[0]
+        return f"PostgreSQL ({sunucu})"
+    return f"SQLite ({sqlite_yolu()})"
+
+
+class _Baglanti:
+    """sqlite3 ve psycopg arasındaki farkı gizler: her iki tarafta da '?' yer tutucusu
+    kullanılır ve satırlar sözlük olarak döner."""
+
+    def __init__(self, ham, pg: bool):
+        self.ham = ham
+        self.pg = pg
+
+    def calistir(self, sql: str, degerler=()):
+        if self.pg:
+            sql = sql.replace("?", "%s")
+        return self.ham.execute(sql, degerler)
+
+    def bir(self, sql: str, degerler=()):
+        satir = self.calistir(sql, degerler).fetchone()
+        return dict(satir) if satir is not None else None
+
+    def hepsi(self, sql: str, degerler=()):
+        return [dict(s) for s in self.calistir(sql, degerler).fetchall()]
+
+    def deger(self, sql: str, degerler=()):
+        satir = self.calistir(sql, degerler).fetchone()
+        return None if satir is None else list(dict(satir).values())[0]
+
+
+_havuz = None
+
+
+def _pg_havuzu():
+    """PostgreSQL bağlantı havuzu: bağlantılar bir kez açılır ve tekrar kullanılır.
+    Uzak sunucuda yeni bağlantı kurmak (TLS + giriş) saniyeler sürebildiği için her
+    istekte yeniden bağlanmak yerine hazır bağlantılardan biri alınır."""
+    global _havuz
+    if _havuz is None:
+        from psycopg.rows import dict_row
+        from psycopg_pool import ConnectionPool
+
+        _havuz = ConnectionPool(
+            veritabani_adresi(),
+            min_size=1,
+            max_size=5,
+            kwargs={"row_factory": dict_row, "connect_timeout": 10},
+            check=ConnectionPool.check_connection,  # Kopmuş bağlantıyı vermeden önce yeniler
+            max_idle=300,
+            open=True,
+        )
+    return _havuz
+
+
+def kapat() -> None:
+    """Bağlantı havuzunu kapatır (program kapanırken)."""
+    global _havuz
+    if _havuz is not None:
+        _havuz.close()
+        _havuz = None
+
+
+@contextmanager
+def baglan():
+    if postgres_mi():
+        # Havuzdan alınan bağlantı blok bitince commit edilir (hata olursa rollback) ve
+        # havuza geri döner.
+        with _pg_havuzu().connection() as ham:
+            yield _Baglanti(ham, pg=True)
+        return
+    else:
+        ham = sqlite3.connect(sqlite_yolu())
+        ham.row_factory = sqlite3.Row
+        ham.execute("PRAGMA foreign_keys = ON")
+        baglanti = _Baglanti(ham, pg=False)
+    try:
+        yield baglanti
+        ham.commit()
+    except Exception:
+        ham.rollback()
+        raise
+    finally:
+        ham.close()
+
+
+def kur() -> None:
+    """Tablolar yoksa oluşturur (varsa dokunmaz)."""
+    pg = postgres_mi()
+    sema = _SEMA.format(
+        kimlik="INTEGER GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY" if pg else "INTEGER PRIMARY KEY AUTOINCREMENT",
+        ondalik="DOUBLE PRECISION" if pg else "REAL",
+    )
+    with baglan() as db:
+        for komut in sema.split(";"):
+            if komut.strip():
+                db.calistir(komut)
+        if pg:
+            # Supabase, public şemadaki tabloları otomatik olarak bir web API'sine açar;
+            # bu API'nin anahtarı gizli değildir. RLS açık ve hiç izin (policy) yokken o
+            # API tablolara erişemez. Backend tablo sahibi (postgres) olarak doğrudan
+            # bağlandığı için RLS'den etkilenmez.
+            for tablo in ("katilimcilar", "oturumlar", "sorular"):
+                db.calistir(f"ALTER TABLE {tablo} ENABLE ROW LEVEL SECURITY")
+
+
+# --- KATILIMCILAR ---
+
+_KATILIMCI_SORGUSU = """
+SELECT k.*, k.ad || ' ' || k.soyad AS ad_soyad,
+       (SELECT COUNT(*) FROM oturumlar o WHERE o.katilimci_id = k.id) AS test_sayisi
+FROM katilimcilar k
+"""
+
+
+def katilimcilari_listele() -> list[dict]:
+    with baglan() as db:
+        return db.hepsi(_KATILIMCI_SORGUSU + " ORDER BY k.id")
+
+
+def katilimci_getir(katilimci_id: int) -> dict | None:
+    with baglan() as db:
+        return db.bir(_KATILIMCI_SORGUSU + " WHERE k.id = ?", (katilimci_id,))
+
+
+def katilimci_ekle(ad: str, soyad: str, yas: int | None, cinsiyet: str | None, notlar: str | None = None) -> dict:
+    with baglan() as db:
+        yeni_id = db.deger(
+            "INSERT INTO katilimcilar (ad, soyad, yas, cinsiyet, notlar, olusturma) "
+            "VALUES (?, ?, ?, ?, ?, ?) RETURNING id",
+            (ad, soyad, yas, cinsiyet, notlar, time.time()),
+        )
+    return katilimci_getir(yeni_id)
+
+
+def katilimci_sil(katilimci_id: int) -> bool:
+    with baglan() as db:
+        return db.calistir("DELETE FROM katilimcilar WHERE id = ?", (katilimci_id,)).rowcount > 0
+
+
+# --- OTURUMLAR ---
+
+_OTURUM_SORGUSU = """
+SELECT o.*, k.ad || ' ' || k.soyad AS ad_soyad,
+       (SELECT COUNT(*) FROM sorular s WHERE s.oturum_id = o.id) AS soru_sayisi
+FROM oturumlar o JOIN katilimcilar k ON k.id = o.katilimci_id
+"""
+
+
+def oturumlari_listele(katilimci_id: int | None = None) -> list[dict]:
+    with baglan() as db:
+        if katilimci_id is None:
+            return db.hepsi(_OTURUM_SORGUSU + " ORDER BY o.baslangic")
+        return db.hepsi(_OTURUM_SORGUSU + " WHERE o.katilimci_id = ? ORDER BY o.baslangic", (katilimci_id,))
+
+
+def oturum_getir(*, oturum_id: int | None = None, kayit_id: str | None = None, sorularla: bool = False) -> dict | None:
+    with baglan() as db:
+        if oturum_id is not None:
+            oturum = db.bir(_OTURUM_SORGUSU + " WHERE o.id = ?", (oturum_id,))
+        else:
+            oturum = db.bir(_OTURUM_SORGUSU + " WHERE o.kayit_id = ?", (kayit_id,))
+        if oturum is not None and sorularla:
+            oturum["sorular"] = db.hepsi("SELECT * FROM sorular WHERE oturum_id = ? ORDER BY sira", (oturum["id"],))
+        return oturum
+
+
+def oturum_baslat(kayit_id: str, katilimci_id: int, test_adi: str | None, notlar: str | None,
+                  klasor_adi: str | None) -> dict:
+    with baglan() as db:
+        db.calistir(
+            "INSERT INTO oturumlar (kayit_id, katilimci_id, test_adi, notlar, klasor_adi, baslangic) "
+            "VALUES (?, ?, ?, ?, ?, ?)",
+            (kayit_id, katilimci_id, test_adi, notlar, klasor_adi, time.time()),
+        )
+    return oturum_getir(kayit_id=kayit_id)
+
+
+def oturum_guncelle(kayit_id: str, bitir: bool = False, **alanlar) -> dict | None:
+    bilinmeyen = set(alanlar) - OTURUM_SONUC_ALANLARI
+    if bilinmeyen:
+        raise ValueError(f"Bilinmeyen oturum alanı: {sorted(bilinmeyen)}")
+    atamalar = [f"{ad} = ?" for ad in alanlar]
+    degerler = list(alanlar.values())
+    if bitir:
+        atamalar += ["durum = 'bitti'", "bitis = ?"]
+        degerler.append(time.time())
+    if atamalar:
+        with baglan() as db:
+            db.calistir(f"UPDATE oturumlar SET {', '.join(atamalar)} WHERE kayit_id = ?", (*degerler, kayit_id))
+    return oturum_getir(kayit_id=kayit_id)
+
+
+def oturum_sil(oturum_id: int) -> bool:
+    with baglan() as db:
+        return db.calistir("DELETE FROM oturumlar WHERE id = ?", (oturum_id,)).rowcount > 0
+
+
+# --- SORULAR ---
+
+def soru_ekle(oturum_id: int, metin: str, tur: str, t: float, sure_sn: float | None) -> dict:
+    with baglan() as db:
+        sira = db.deger("SELECT COALESCE(MAX(sira), 0) + 1 AS sira FROM sorular WHERE oturum_id = ?", (oturum_id,))
+        return db.bir(
+            "INSERT INTO sorular (oturum_id, sira, metin, tur, t, sure_sn) VALUES (?, ?, ?, ?, ?, ?) RETURNING *",
+            (oturum_id, sira, metin, tur, t, sure_sn),
+        )
+
+
+def soru_guncelle(oturum_id: int, sira: int, **alanlar) -> dict | None:
+    izinli = SORU_ANALIZ_ALANLARI | {"cevap"}
+    bilinmeyen = set(alanlar) - izinli
+    if bilinmeyen:
+        raise ValueError(f"Bilinmeyen soru alanı: {sorted(bilinmeyen)}")
+    with baglan() as db:
+        if alanlar:
+            atamalar = ", ".join(f"{ad} = ?" for ad in alanlar)
+            db.calistir(f"UPDATE sorular SET {atamalar} WHERE oturum_id = ? AND sira = ?",
+                        (*alanlar.values(), oturum_id, sira))
+        return db.bir("SELECT * FROM sorular WHERE oturum_id = ? AND sira = ?", (oturum_id, sira))

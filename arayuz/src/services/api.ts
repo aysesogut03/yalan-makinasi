@@ -45,7 +45,7 @@ export const participantService = {
     const response = await api.get('/katilimcilar');
     return response.data;
   },
-  create: async (data: { ad_soyad: string; tc_no?: string; yas?: number; cinsiyet?: string }) => {
+  create: async (data: { ad: string; soyad: string; yas?: number; cinsiyet?: string; notlar?: string }) => {
     const response = await api.post('/katilimcilar', data);
     return response.data;
   },
@@ -81,9 +81,134 @@ export const sessionService = {
   },
   finishSession: async (
     kayitId: string,
-    data: { ortalama_bpm: number; ortalama_gsr: number; sure_sn: number; yalan_skoru?: number },
+    data: { ortalama_bpm?: number; ortalama_gsr?: number; sure_sn: number; yalan_skoru?: number },
   ) => {
     const response = await api.put(`/oturumlar/kayit/${kayitId}`, data);
+    // { data: OturumDetay, analiz: AnalizSonucu | null, analiz_hatasi: string | null }
+    return response.data as { data: OturumDetay; analiz: AnalizSonucu | null; analiz_hatasi: string | null };
+  },
+  getActiveSession: async (kayitId: string): Promise<OturumDetay & { katilimci: Katilimci | null }> => {
+    const response = await api.get(`/oturumlar/kayit/${kayitId}`);
     return response.data;
   },
+  getSession: async (oturumId: number): Promise<OturumDetay> => {
+    const response = await api.get(`/oturumlar/${oturumId}`);
+    return response.data;
+  },
+  // Analizi (yeniden) çalıştırır ve sonucu veritabanına yazar. Ölçüm CSV'leri bu
+  // bilgisayarda yoksa 400 döner; o zaman veritabanındaki son sonuç gösterilir.
+  analyze: async (oturumId: number): Promise<AnalizSonucu> => {
+    const response = await api.post(`/oturumlar/${oturumId}/analiz`);
+    return response.data;
+  },
+  getSignal: async (oturumId: number): Promise<OturumSinyali> => {
+    const response = await api.get(`/oturumlar/${oturumId}/sinyal`);
+    return response.data;
+  },
+  askQuestion: async (
+    kayitId: string,
+    data: { metin: string; tur: SoruTuru; sure_sn?: number },
+  ): Promise<Soru> => {
+    const response = await api.post(`/oturumlar/kayit/${kayitId}/sorular`, data);
+    return response.data.data;
+  },
+  answerQuestion: async (kayitId: string, sira: number, cevap: 'evet' | 'hayir'): Promise<Soru> => {
+    const response = await api.put(`/oturumlar/kayit/${kayitId}/sorular/${sira}`, { cevap });
+    return response.data.data;
+  },
 };
+
+export type SoruTuru = 'notr' | 'kontrol' | 'asil';
+
+export interface Soru {
+  sira: number;
+  metin: string;
+  tur: SoruTuru;
+  t: number;
+  sure_sn: number | null;
+  cevap: 'evet' | 'hayir' | null;
+  gsr_tepki?: number | null;   // z-skoru
+  nabiz_tepki?: number | null; // z-skoru
+  skor?: number | null;
+  tepki_var?: number | null;   // 1 / 0 / null (analiz edilmedi)
+}
+
+export interface Katilimci {
+  id: number;
+  ad: string;
+  soyad: string;
+  ad_soyad: string;
+  yas: number | null;
+  cinsiyet: string | null;
+  test_sayisi: number;
+}
+
+// Yeni Oturum'da hazırlanan, Canlı Ölçüm'de sırayla sorulacak sorular
+export interface PlanliSoru {
+  metin: string;
+  tur: SoruTuru;
+}
+
+export const soruPlaniAnahtari = (kayitId: string) => `soruPlani_${kayitId}`;
+
+export interface OturumDetay {
+  id: number;
+  kayit_id: string;
+  katilimci_id: number;
+  ad_soyad: string;
+  test_adi: string | null;
+  notlar: string | null;
+  klasor_adi: string | null;
+  baslangic: number;
+  bitis: number | null;
+  sure_sn: number | null;
+  durum: 'devam' | 'bitti';
+  ortalama_bpm: number | null;
+  ortalama_gsr: number | null;
+  normal_bpm: number | null;
+  normal_bpm_std: number | null;
+  normal_gsr: number | null;
+  normal_gsr_std: number | null;
+  yalan_orani: number | null;
+  yalan_skoru: number | null;
+  soru_sayisi: number;
+  sorular: Soru[];
+}
+
+export interface AnalizSorusu {
+  sira: number;
+  tur: SoruTuru;
+  metin: string;
+  cevap: 'evet' | 'hayir' | null;
+  gsr_tepki_mv: number | null;
+  nabiz_tepki_bpm: number | null;
+  gsr_z: number | null;
+  nabiz_z: number | null;
+  skor: number | null;
+  tepki_var: boolean | null;
+  uyarilar: string[];
+}
+
+export interface AnalizSonucu {
+  kalibrasyon: {
+    dinlenme_sn: number;
+    normal_gsr: number | null;
+    normal_gsr_std: number | null;
+    normal_bpm: number | null;
+    normal_bpm_std: number | null;
+  };
+  ortalama_bpm: number | null;
+  ortalama_gsr: number | null;
+  kontrol_ortalama_skor: number | null;
+  asil_esigi: number;
+  yalan_orani: number | null;
+  yalan_skoru: number | null;
+  sorular: AnalizSorusu[];
+  uyarilar: string[];
+}
+
+export interface OturumSinyali {
+  gsr: { t: number; mv: number }[];
+  nabiz: { t: number; bpm: number }[];
+  sorular: { sira: number; tur: SoruTuru; metin: string; t: number; tepki_var: number | null }[];
+}

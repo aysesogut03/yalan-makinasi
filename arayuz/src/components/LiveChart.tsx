@@ -104,7 +104,7 @@ export const LiveChart: React.FC<LiveChartProps> = ({ dataStream }) => {
   }, [dataStream]);
 
   const last = dataStream[dataStream.length - 1];
-  const fmt = (v: number | undefined) =>
+  const fmt = (v: number | null | undefined) =>
     typeof v === 'number' && !Number.isNaN(v) ? v.toFixed(1) : '--';
 
   const chips = [

@@ -1,0 +1,309 @@
+# ANALİZ: Bir oturumun kalibrasyonu ve soru soru tepki analizi.
+#
+# Girdi:  veritabanındaki oturum ve soruları + veri hattının CSV'leri
+#         (kayitlar/<klasor_adi>/olcumler.csv, atimlar.csv, olaylar.csv)
+# Çıktı:  kişinin normal değerleri, her soru için tepki skoru, yalan oranı ve skoru
+#
+# YÖNTEM (kontrol sorusu tekniği):
+#  1. Kalibrasyon: İlk sorudan önceki dinlenme süresinden kişinin normal GSR'ı ve nabzı.
+#  2. Her soru için, sorulduğu andan sonraki pencerede:
+#       GSR tepkisi  = sorudan önceki 2 sn'nin ortalaması − soru sonrası 1-6 sn'deki en düşük değer
+#                      (Bu devrede terleme arttıkça GSR voltajı DÜŞER; parmak takılıyken ~1100 mV,
+#                      elektrot açıkken ~2050 mV ölçüldü. Pozitif tepki = terleme arttı.)
+#       Nabız tepkisi = soru sonrası 1-8 sn'deki ortalama nabız − sorudan önceki 6 sn'deki ortalama
+#  3. Bu tepkiler, aynı ölçüm dinlenme sırasında rastgele anlarda yapılsaydı ne çıkardı sorusuyla
+#     karşılaştırılır (dinlenme + nötr sorular = "gürültü dağılımı"): z = (tepki − ort) / sapma.
+#     Böylece kişinin kendi doğal dalgalanmasından büyük olan tepkiler ayırt edilir.
+#  4. Skor = 0.7 × GSR z + 0.3 × nabız z (nabız yoksa yalnızca GSR). GSR, stresi en net
+#     gösteren sinyal olduğu için ağırlığı büyüktür.
+#  5. Asıl soru, skoru hem gürültüden (z ≥ 2) hem de kontrol sorularının ortalamasından
+#     büyükse "tepki var" sayılır. Yalan oranı = tepki verilen asıl soru / asıl soru.
+#  6. Yalan skoru (0-100): asıl soruların ortalama skoru ile kontrol sorularınınki arasındaki
+#     fark; 50 = eşit tepki, fark büyüdükçe 100'e (asıl daha güçlü) ya da 0'a yaklaşır.
+#
+# Bu yöntem yalanı değil stres tepkisini ölçer; sonuç araştırma amaçlıdır.
+
+import bisect
+import csv
+import math
+import statistics as st
+from pathlib import Path
+
+# --- Pencereler (saniye) ---
+GSR_ONCE = (-2.0, 0.0)
+GSR_SONRA = (1.0, 6.0)
+NABIZ_ONCE = (-6.0, 0.0)
+NABIZ_SONRA = (1.0, 8.0)
+MIN_DINLENME_SN = 30.0
+MIN_SORU_ARALIGI_SN = 12.0
+
+# --- Sinyal kuralları ---
+OLCUM_HZ = 50
+ELEKTROT_YOK_MV = 1950       # Bunun üstü: GSR elektrotları parmakta değil (açık devre ~2050 mV)
+MIN_DOLULUK = 0.6            # Pencerede beklenen örneklerin en az bu kadarı olmalı
+ATIM_MIN_SN, ATIM_MAX_SN = 0.33, 1.5   # 40-180 BPM
+ATIM_SAPMA = 0.30            # Komşu atımların ortancasından %30'dan fazla sapan aralık atılır
+
+# --- Karar kuralları ---
+GSR_AGIRLIK, NABIZ_AGIRLIK = 0.7, 0.3
+TEPKI_ESIGI = 2.0            # z-skoru: gürültüden belirgin büyük
+MIN_GSR_SAPMA_MV = 3.0       # Gürültü sapması bundan küçük çıkarsa bu kullanılır (sıfıra bölmeyi önler)
+MIN_NABIZ_SAPMA = 1.5        # BPM
+SKOR_OLCEGI = 2.0            # Yalan skorunun yumuşaklığı (z farkı)
+
+
+class AnalizHatasi(Exception):
+    pass
+
+
+# =============================================================================
+# CSV okuma
+# =============================================================================
+
+def _sayi(deger):
+    try:
+        return float(deger)
+    except (TypeError, ValueError):
+        return None
+
+
+def _csv(yol: Path):
+    try:
+        with open(yol, encoding="utf-8-sig", newline="") as f:
+            return list(csv.DictReader(f))
+    except OSError:
+        return []
+
+
+def sinyalleri_oku(klasor: Path, bas: float, son: float):
+    """Oturum aralığındaki GSR örnekleri (elektrot takılıyken), atım zamanları ve
+    'nabız yok' anları."""
+    gsr_t, gsr_v = [], []
+    for r in _csv(klasor / "olcumler.csv"):
+        t, v = _sayi(r.get("t")), _sayi(r.get("gsr_mv"))
+        if t is None or v is None or not (bas <= t <= son):
+            continue
+        if v < ELEKTROT_YOK_MV:
+            gsr_t.append(t)
+            gsr_v.append(v)
+    atimlar = sorted(t for t in (_sayi(r.get("t")) for r in _csv(klasor / "atimlar.csv"))
+                     if t is not None and bas - 10 <= t <= son)
+    nabiz_yok = [t for r in _csv(klasor / "olaylar.csv")
+                 if r.get("tur") == "hata" and "NABIZ_YOK" in (r.get("ayrinti") or "")
+                 and (t := _sayi(r.get("t"))) is not None and bas <= t <= son]
+    return gsr_t, gsr_v, atimlar, nabiz_yok
+
+
+# =============================================================================
+# Sinyal işleme
+# =============================================================================
+
+def _aralik(ts, vs, a, b):
+    i, j = bisect.bisect_left(ts, a), bisect.bisect_right(ts, b)
+    return vs[i:j]
+
+
+def temiz_nabiz(atimlar):
+    """Atım zamanlarından (zaman, BPM) dizisi. Kişinin ritmine uymayan aralıklar
+    (çift sayılan ya da kaçırılan atımlar, parmak oynaması) atılır."""
+    aralik = [(b, b - a) for a, b in zip(atimlar, atimlar[1:]) if ATIM_MIN_SN <= b - a <= ATIM_MAX_SN]
+    temiz = []
+    for i, (t, d) in enumerate(aralik):
+        komsular = [x for _, x in aralik[max(0, i - 3): i + 4]]
+        orta = st.median(komsular)
+        if abs(d - orta) <= ATIM_SAPMA * orta:
+            temiz.append((t, 60.0 / d))
+    return temiz
+
+
+def gsr_tepkisi(gsr_t, gsr_v, t):
+    """Sorudan önceki ortalama − soru sonrası en düşük değer (mV). Pozitif = terleme arttı."""
+    once = _aralik(gsr_t, gsr_v, t + GSR_ONCE[0], t + GSR_ONCE[1])
+    sonra = _aralik(gsr_t, gsr_v, t + GSR_SONRA[0], t + GSR_SONRA[1])
+    if (len(once) < MIN_DOLULUK * OLCUM_HZ * (GSR_ONCE[1] - GSR_ONCE[0])
+            or len(sonra) < MIN_DOLULUK * OLCUM_HZ * (GSR_SONRA[1] - GSR_SONRA[0])):
+        return None
+    return st.fmean(once) - min(sonra)
+
+
+def nabiz_tepkisi(nabiz, t):
+    """Soru sonrası ortalama nabız − sorudan önceki ortalama nabız (BPM)."""
+    zt = [z for z, _ in nabiz]
+    bpm = [b for _, b in nabiz]
+    once = _aralik(zt, bpm, t + NABIZ_ONCE[0], t + NABIZ_ONCE[1])
+    sonra = _aralik(zt, bpm, t + NABIZ_SONRA[0], t + NABIZ_SONRA[1])
+    if len(once) < 3 or len(sonra) < 3:
+        return None
+    return st.fmean(sonra) - st.fmean(once)
+
+
+def _dagilim(degerler, en_kucuk_sapma):
+    degerler = [d for d in degerler if d is not None]
+    if len(degerler) < 5:
+        return None
+    return st.fmean(degerler), max(st.pstdev(degerler), en_kucuk_sapma)
+
+
+def _z(deger, dagilim):
+    if deger is None or dagilim is None:
+        return None
+    ort, sapma = dagilim
+    return (deger - ort) / sapma
+
+
+def _yuvarla(x, n=2):
+    return None if x is None else round(x, n)
+
+
+# =============================================================================
+# Oturum analizi
+# =============================================================================
+
+def oturumu_analiz_et(oturum: dict, kayit_dizini: Path) -> dict:
+    """oturum: veritabanından sorularıyla birlikte (vt.oturum_getir(..., sorularla=True))."""
+    sorular = sorted(oturum.get("sorular", []), key=lambda s: s["t"])
+    if not sorular:
+        raise AnalizHatasi("Oturumda hiç soru yok.")
+    if not oturum.get("klasor_adi"):
+        raise AnalizHatasi("Bu oturuma bağlı ölçüm kaydı (CSV klasörü) yok. Okuyucu çalışıyor muydu?")
+    klasor = kayit_dizini / oturum["klasor_adi"]
+    if not klasor.is_dir():
+        raise AnalizHatasi(f"Ölçüm klasörü bu bilgisayarda bulunamadı: {oturum['klasor_adi']}. "
+                           "Analiz, ölçümün yapıldığı bilgisayarda çalıştırılmalı.")
+
+    bas = oturum["baslangic"]
+    son = (oturum.get("bitis") or sorular[-1]["t"]) + GSR_SONRA[1] + 2
+    gsr_t, gsr_v, atimlar, nabiz_yok = sinyalleri_oku(klasor, bas, son)
+    if len(gsr_t) < OLCUM_HZ * 10:
+        raise AnalizHatasi("Oturum süresince yeterli GSR ölçümü yok. Elektrotlar parmakta mıydı?")
+    nabiz = temiz_nabiz(atimlar)
+    uyarilar = []
+
+    # --- 1. Kalibrasyon: ilk sorudan önceki dinlenme ---
+    dinlenme_bas = max(bas, gsr_t[0])
+    dinlenme_son = sorular[0]["t"] - 1.0
+    dinlenme_sn = dinlenme_son - dinlenme_bas
+    if dinlenme_sn < MIN_DINLENME_SN:
+        uyarilar.append(f"İlk sorudan önceki dinlenme {max(0, dinlenme_sn):.0f} sn; en az "
+                        f"{MIN_DINLENME_SN:.0f} sn olmalı. Normal değerler güvenilir olmayabilir.")
+    dinlenme_gsr = _aralik(gsr_t, gsr_v, dinlenme_bas, dinlenme_son)
+    dinlenme_nabiz = [b for z, b in nabiz if dinlenme_bas <= z <= dinlenme_son]
+    kalibrasyon = {
+        "dinlenme_sn": _yuvarla(max(0.0, dinlenme_sn), 1),
+        "normal_gsr": _yuvarla(st.median(dinlenme_gsr), 1) if dinlenme_gsr else None,
+        "normal_gsr_std": _yuvarla(st.pstdev(dinlenme_gsr), 1) if len(dinlenme_gsr) > 1 else None,
+        "normal_bpm": _yuvarla(st.median(dinlenme_nabiz), 1) if dinlenme_nabiz else None,
+        "normal_bpm_std": _yuvarla(st.pstdev(dinlenme_nabiz), 1) if len(dinlenme_nabiz) > 1 else None,
+    }
+
+    # --- 2. Her sorunun ham tepkisi ---
+    for i, s in enumerate(sorular):
+        s["_gsr"] = gsr_tepkisi(gsr_t, gsr_v, s["t"])
+        s["_nabiz"] = nabiz_tepkisi(nabiz, s["t"])
+        if any(s["t"] + NABIZ_ONCE[0] <= y <= s["t"] + NABIZ_SONRA[1] for y in nabiz_yok):
+            s["_nabiz"] = None  # Parmak nabız sensöründen çıkmış: o soruda nabza güvenilmez
+        s["_uyarilar"] = []
+        if s["_gsr"] is None:
+            s["_uyarilar"].append("GSR ölçümü eksik (elektrot çıkmış olabilir)")
+        if s["_nabiz"] is None:
+            s["_uyarilar"].append("Nabız ölçülemedi")
+        if i + 1 < len(sorular) and sorular[i + 1]["t"] - s["t"] < MIN_SORU_ARALIGI_SN:
+            s["_uyarilar"].append(f"Sonraki soru {sorular[i + 1]['t'] - s['t']:.0f} sn sonra soruldu; "
+                                  "tepkiler karışmış olabilir")
+
+    # --- 3. Gürültü dağılımı: dinlenmede her saniye + nötr sorular ---
+    anlar = []
+    tau = dinlenme_bas - GSR_ONCE[0] - NABIZ_ONCE[0]
+    while tau + max(GSR_SONRA[1], NABIZ_SONRA[1]) <= dinlenme_son:
+        anlar.append(tau)
+        tau += 1.0
+    gsr_gurultu = [gsr_tepkisi(gsr_t, gsr_v, a) for a in anlar] + [s["_gsr"] for s in sorular if s["tur"] == "notr"]
+    nabiz_gurultu = [nabiz_tepkisi(nabiz, a) for a in anlar] + [s["_nabiz"] for s in sorular if s["tur"] == "notr"]
+    gsr_dagilim = _dagilim(gsr_gurultu, MIN_GSR_SAPMA_MV)
+    nabiz_dagilim = _dagilim(nabiz_gurultu, MIN_NABIZ_SAPMA)
+    if gsr_dagilim is None:
+        uyarilar.append("Dinlenme ve nötr sorular, kişinin doğal GSR dalgalanmasını ölçmeye yetmedi; "
+                        "skorlar varsayılan gürültüyle hesaplandı.")
+        gsr_dagilim = (0.0, 3 * MIN_GSR_SAPMA_MV)
+
+    # --- 4. z-skorları ve birleşik skor ---
+    for s in sorular:
+        s["_gsr_z"] = _z(s["_gsr"], gsr_dagilim)
+        s["_nabiz_z"] = _z(s["_nabiz"], nabiz_dagilim)
+        if s["_gsr_z"] is not None and s["_nabiz_z"] is not None:
+            s["_skor"] = GSR_AGIRLIK * s["_gsr_z"] + NABIZ_AGIRLIK * s["_nabiz_z"]
+        else:
+            s["_skor"] = s["_gsr_z"] if s["_gsr_z"] is not None else s["_nabiz_z"]
+
+    # --- 5. Karar ---
+    kontrol = [s["_skor"] for s in sorular if s["tur"] == "kontrol" and s["_skor"] is not None]
+    asil = [s for s in sorular if s["tur"] == "asil"]
+    if not kontrol:
+        uyarilar.append("Kontrol sorusu yok; asıl sorular yalnızca gürültüyle karşılaştırıldı.")
+    if not asil:
+        uyarilar.append("Asıl soru yok; yalan oranı hesaplanamaz.")
+    kontrol_ort = st.fmean(kontrol) if kontrol else None
+    asil_esigi = max(TEPKI_ESIGI, kontrol_ort) if kontrol_ort is not None else TEPKI_ESIGI
+
+    for s in sorular:
+        if s["_skor"] is None:
+            s["_tepki"] = None
+        elif s["tur"] == "asil":
+            s["_tepki"] = s["_skor"] >= asil_esigi
+        else:
+            s["_tepki"] = s["_skor"] >= TEPKI_ESIGI
+
+    degerlendirilen = [s for s in asil if s["_tepki"] is not None]
+    yalan_orani = (sum(s["_tepki"] for s in degerlendirilen) / len(degerlendirilen)) if degerlendirilen else None
+    # Skor (0-100): asıl soruların kontrol sorularına göre ne kadar fazla tepki aldığı.
+    # 50 = kontrol sorularıyla aynı tepki; fark 2 z olunca ~73, 4 z olunca ~88 (lojistik eğri).
+    yalan_skoru = None
+    if degerlendirilen:
+        fark = st.fmean(s["_skor"] for s in degerlendirilen) - (kontrol_ort if kontrol_ort is not None else 0.0)
+        yalan_skoru = round(100.0 / (1.0 + math.exp(-fark / SKOR_OLCEGI)), 1)
+
+    # --- Oturum geneli özet ---
+    tum_nabiz = [b for _, b in nabiz]
+    return {
+        "kalibrasyon": kalibrasyon,
+        "ortalama_bpm": _yuvarla(st.fmean(tum_nabiz), 1) if tum_nabiz else None,
+        "ortalama_gsr": _yuvarla(st.fmean(gsr_v), 1),
+        "gurultu": {
+            "gsr_ort_mv": _yuvarla(gsr_dagilim[0]), "gsr_sapma_mv": _yuvarla(gsr_dagilim[1]),
+            "nabiz_ort": _yuvarla(nabiz_dagilim[0]) if nabiz_dagilim else None,
+            "nabiz_sapma": _yuvarla(nabiz_dagilim[1]) if nabiz_dagilim else None,
+            "ornek_sayisi": len(anlar),
+        },
+        "kontrol_ortalama_skor": _yuvarla(kontrol_ort),
+        "asil_esigi": _yuvarla(asil_esigi),
+        "yalan_orani": _yuvarla(yalan_orani, 3),
+        "yalan_skoru": yalan_skoru,
+        "sorular": [{
+            "sira": s["sira"], "tur": s["tur"], "metin": s["metin"], "cevap": s.get("cevap"),
+            "t": s["t"], "sure_sn": s.get("sure_sn"),
+            "gsr_tepki_mv": _yuvarla(s["_gsr"], 1), "nabiz_tepki_bpm": _yuvarla(s["_nabiz"], 1),
+            "gsr_z": _yuvarla(s["_gsr_z"]), "nabiz_z": _yuvarla(s["_nabiz_z"]),
+            "skor": _yuvarla(s["_skor"]), "tepki_var": s["_tepki"], "uyarilar": s["_uyarilar"],
+        } for s in sorted(sorular, key=lambda s: s["sira"])],
+        "uyarilar": uyarilar,
+    }
+
+
+def sonuclari_kaydet(vt, oturum: dict, sonuc: dict) -> None:
+    """Analiz sonucunu veritabanına yazar (oturum özeti + soru soru tepkiler)."""
+    k = sonuc["kalibrasyon"]
+    alanlar = {
+        "normal_gsr": k["normal_gsr"], "normal_gsr_std": k["normal_gsr_std"],
+        "normal_bpm": k["normal_bpm"], "normal_bpm_std": k["normal_bpm_std"],
+        "yalan_orani": sonuc["yalan_orani"], "yalan_skoru": sonuc["yalan_skoru"],
+        "ortalama_gsr": sonuc["ortalama_gsr"],
+    }
+    if sonuc["ortalama_bpm"] is not None:
+        alanlar["ortalama_bpm"] = sonuc["ortalama_bpm"]
+    vt.oturum_guncelle(oturum["kayit_id"], **alanlar)
+    for s in sonuc["sorular"]:
+        vt.soru_guncelle(
+            oturum["id"], s["sira"],
+            gsr_tepki=s["gsr_z"], nabiz_tepki=s["nabiz_z"], skor=s["skor"],
+            tepki_var=None if s["tepki_var"] is None else int(s["tepki_var"]),
+        )

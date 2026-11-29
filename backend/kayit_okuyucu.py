@@ -225,10 +225,12 @@ class CanliOkuyucu:
     def nokta(self):
         if self._son_gsr is None or time.monotonic() - self._son_gelis > BAYAT_SN:
             return None
+        # GSR varsa nokta her zaman gönderilir. Nabız (parmak sensörde değilse) ya da
+        # solunum (devrede solunum sensörü yoksa) hesaplanamıyorsa o alan None olur;
+        # arayüz onu "--" olarak gösterir. Eskiden ikisinden biri yoksa hiçbir şey
+        # gönderilmiyordu ve GSR de ekrana gelmiyordu.
         nabiz = nabiz_tahmini(list(self._atimlar), self._son_t)
         solunum = solunum_tahmini(list(self._az))
-        if nabiz is None or solunum is None:
-            return None
         return {
             "timestamp": round(self._son_t * 1000),
             "heartRate": nabiz,

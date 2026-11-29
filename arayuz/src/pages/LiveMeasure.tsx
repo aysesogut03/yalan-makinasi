@@ -1,9 +1,10 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Play, Square, Activity, Droplets, Wind, HeartPulse } from 'lucide-react';
+import { Play, Square, Activity, Droplets, Wind, HeartPulse, UserRound } from 'lucide-react';
 import { SensorCard } from '../components/SensorCard';
 import { LiveChart } from '../components/LiveChart';
+import { SoruPaneli } from '../components/SoruPaneli';
 import { BaglantiDurumu, useOlcumStream } from '../services/websocket';
-import { sessionService } from '../services/api';
+import { sessionService, Katilimci, OturumDetay } from '../services/api';
 
 interface LiveMeasureProps {
   onDurum?: (durum: BaglantiDurumu) => void;
@@ -13,6 +14,19 @@ export const LiveMeasure: React.FC<LiveMeasureProps> = ({ onDurum }) => {
   const [running, setRunning] = useState(false);
   const [elapsed, setElapsed] = useState(0);
   const [kayitMesaji, setKayitMesaji] = useState('');
+  // Ölçülen kişi: aktif oturumun katılımcısı (sayfa yenilense de backend'den alınır)
+  const [aktif, setAktif] = useState<(OturumDetay & { katilimci: Katilimci | null }) | null>(null);
+  const [aktifYok, setAktifYok] = useState(false);
+  useEffect(() => {
+    const kayitId = sessionStorage.getItem('aktifOturumId');
+    if (!kayitId) {
+      setAktifYok(true);
+      return;
+    }
+    sessionService.getActiveSession(kayitId)
+      .then((o) => setAktif(o))
+      .catch(() => setAktifYok(true));
+  }, []);
   const { data: rawStream, status, clear } = useOlcumStream(running);
 
   // Gelen canlı veriyi güvenli formata dönüştürme
@@ -20,9 +34,9 @@ export const LiveMeasure: React.FC<LiveMeasureProps> = ({ onDurum }) => {
     if (!Array.isArray(rawStream)) return [];
     return rawStream.map((d: any) => ({
       timestamp: d?.timestamp || Date.now(),
-      heartRate: Number(d?.heartRate ?? d?.ppg ?? 0),
+      heartRate: typeof d?.heartRate === 'number' ? d.heartRate : null,
       gsr: Number(d?.gsr ?? 0),
-      respiration: Number(d?.respiration ?? 0),
+      respiration: typeof d?.respiration === 'number' ? d.respiration : null,
     }));
   }, [rawStream]);
 
@@ -48,7 +62,9 @@ export const LiveMeasure: React.FC<LiveMeasureProps> = ({ onDurum }) => {
         ? 'Canlı'
         : 'Hesaplanıyor';
 
-  const series = (pick: (d: any) => number) => dataStream.slice(-30).map(pick);
+  // Boş (null) değerler grafikten çıkarılır: nabız yokken 0 çizilmesin
+  const sayilar = (vals: (number | null)[]) => vals.filter((v): v is number => typeof v === 'number');
+  const series = (pick: (d: any) => number | null) => sayilar(dataStream.slice(-30).map(pick));
 
   const stats = useMemo(() => {
     const calc = (vals: number[]) => {
@@ -59,9 +75,9 @@ export const LiveMeasure: React.FC<LiveMeasureProps> = ({ onDurum }) => {
       return { min: min.toFixed(1), max: max.toFixed(1), avg: avg.toFixed(1) };
     };
     return {
-      Nabız: calc(dataStream.map((d) => d.heartRate)),
+      Nabız: calc(sayilar(dataStream.map((d) => d.heartRate))),
       GSR: calc(dataStream.map((d) => d.gsr)),
-      Solunum: calc(dataStream.map((d) => d.respiration)),
+      Solunum: calc(sayilar(dataStream.map((d) => d.respiration))),
     };
   }, [dataStream]);
 
@@ -71,19 +87,30 @@ export const LiveMeasure: React.FC<LiveMeasureProps> = ({ onDurum }) => {
       setKayitMesaji('Kayıt için önce Yeni Oturum ekranından "Ölçüme geç" ile başlayın.');
       return;
     }
-    if (dataStream.length === 0) {
-      setKayitMesaji('Kaydedilecek ölçüm verisi oluşmadı.');
-      return;
-    }
-    const ortalama = (vals: number[]) => vals.reduce((a, b) => a + b, 0) / vals.length;
+    // Ekrana ölçüm gelmemiş olsa da oturum bitirilir; yoksa "devam" durumunda kalır.
+    const ortalama = (vals: number[]) =>
+      vals.length ? Math.round((vals.reduce((a, b) => a + b, 0) / vals.length) * 10) / 10 : undefined;
+    setKayitMesaji('Oturum kaydediliyor ve analiz ediliyor…');
     try {
-      await sessionService.finishSession(kayitId, {
-        ortalama_bpm: Math.round(ortalama(dataStream.map((d) => d.heartRate)) * 10) / 10,
-        ortalama_gsr: Math.round(ortalama(dataStream.map((d) => d.gsr)) * 10) / 10,
+      const sonuc = await sessionService.finishSession(kayitId, {
+        ortalama_bpm: ortalama(sayilar(dataStream.map((d) => d.heartRate))),
+        ortalama_gsr: ortalama(dataStream.map((d) => d.gsr)),
         sure_sn: elapsed,
       });
       sessionStorage.removeItem('aktifOturumId');
-      setKayitMesaji('Oturum sonuçları kaydedildi. Oturum Geçmişi sayfasında görebilirsiniz.');
+      sessionStorage.setItem('sonOturumId', String(sonuc.data.id));
+      if (sonuc.analiz && sonuc.analiz.yalan_skoru != null) {
+        const asil = sonuc.analiz.sorular.filter((s) => s.tur === 'asil' && s.tepki_var !== null);
+        const tepkili = asil.filter((s) => s.tepki_var).length;
+        setKayitMesaji(
+          `Oturum kaydedildi ve analiz edildi: tepki skoru ${Math.round(sonuc.analiz.yalan_skoru)}/100, ` +
+          `${asil.length} asıl sorunun ${tepkili} tanesinde belirgin tepki. Ayrıntılar Oturum Özeti sayfasında.`,
+        );
+      } else {
+        setKayitMesaji(
+          `Oturum kaydedildi. ${sonuc.analiz_hatasi ? `Analiz yapılamadı: ${sonuc.analiz_hatasi}` : 'Yalan skoru için asıl soru gerekli.'}`,
+        );
+      }
     } catch (err) {
       console.error('Oturum sonucu kaydedilemedi:', err);
       setKayitMesaji('Oturum sonuçları kaydedilemedi. Backend sunucusunun açık olduğundan emin olun.');
@@ -134,6 +161,34 @@ export const LiveMeasure: React.FC<LiveMeasureProps> = ({ onDurum }) => {
         </div>
       </div>
 
+      {/* Ölçülen kişi */}
+      {aktif ? (
+        <div className="flex flex-wrap items-center gap-4 rounded-2xl border border-gray-100 bg-white px-5 py-4 shadow-card">
+          <div className="flex h-11 w-11 items-center justify-center rounded-full bg-brand-navy text-white">
+            <UserRound size={20} />
+          </div>
+          <div className="min-w-0">
+            <div className="text-[11px] font-bold uppercase tracking-wider text-gray-400">Ölçülen kişi</div>
+            <div className="truncate text-xl font-black text-brand-navy">{aktif.katilimci?.ad_soyad ?? aktif.ad_soyad}</div>
+          </div>
+          <div className="flex flex-wrap gap-x-5 gap-y-1 text-xs text-gray-500">
+            {aktif.katilimci?.yas != null && <span><strong className="text-brand-navy">{aktif.katilimci.yas}</strong> yaş</span>}
+            {aktif.katilimci?.cinsiyet && <span>{aktif.katilimci.cinsiyet}</span>}
+            <span>Oturum <strong className="text-brand-navy">#{aktif.id}</strong></span>
+            {aktif.katilimci && <span>{aktif.katilimci.test_sayisi}. testi</span>}
+          </div>
+          <span className={`ml-auto rounded-full px-3 py-1 text-[11px] font-bold ${
+            running ? 'bg-emerald-50 text-emerald-700' : sessionStorage.getItem('aktifOturumId') ? 'bg-gray-100 text-gray-500' : 'bg-blue-50 text-blue-700'
+          }`}>
+            {running ? 'Ölçülüyor' : sessionStorage.getItem('aktifOturumId') ? 'Başlamayı bekliyor' : 'Tamamlandı'}
+          </span>
+        </div>
+      ) : aktifYok ? (
+        <div className="rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs font-medium text-amber-800">
+          Aktif oturum yok: ölçüm bir katılımcıya kaydedilmeyecek. Önce Yeni Oturum ekranından katılımcı seçip "Ölçüme geç"e basın.
+        </div>
+      ) : null}
+
       {running && !last && (
         <div className="rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs font-medium text-amber-800">
           {status === 'bagli'
@@ -152,7 +207,7 @@ export const LiveMeasure: React.FC<LiveMeasureProps> = ({ onDurum }) => {
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
         <SensorCard
           label="Nabız"
-          value={last ? last.heartRate.toFixed(0) : undefined}
+          value={last?.heartRate != null ? last.heartRate.toFixed(0) : undefined}
           unit="BPM"
           color="#FB7C45"
           history={series((d) => d.heartRate)}
@@ -170,7 +225,7 @@ export const LiveMeasure: React.FC<LiveMeasureProps> = ({ onDurum }) => {
         />
         <SensorCard
           label="Solunum"
-          value={last ? last.respiration.toFixed(0) : undefined}
+          value={last?.respiration != null ? last.respiration.toFixed(0) : undefined}
           unit="nefes/dk"
           color="#2DD4A7"
           history={series((d) => d.respiration)}
@@ -178,6 +233,9 @@ export const LiveMeasure: React.FC<LiveMeasureProps> = ({ onDurum }) => {
           status={kartDurumu}
         />
       </div>
+
+      {/* Soru sorma */}
+      <SoruPaneli running={running} elapsed={elapsed} />
 
       {/* Ana grafik */}
       <LiveChart dataStream={dataStream} />

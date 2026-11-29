@@ -64,7 +64,7 @@ export function App() {
             />
           )}
 
-          {activeTab === 'katilimcilar' && <Participants />}
+          {activeTab === 'katilimcilar' && <Participants onGoToMeasure={handleGoToMeasure} />}
 
           {activeTab === 'yeni-oturum' && (
             <NewSession onGoToMeasure={handleGoToMeasure} />

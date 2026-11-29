@@ -2,9 +2,9 @@ import { useCallback, useEffect, useState } from 'react';
 
 export interface OlcumData {
   timestamp: number;
-  heartRate: number;
+  heartRate: number | null;   // Parmak nabız sensöründe değilse null
   gsr: number;
-  respiration: number;
+  respiration: number | null; // Solunum sensörü yoksa null
 }
 
 export type BaglantiDurumu = 'baglaniyor' | 'bagli' | 'kapali';
@@ -33,12 +33,13 @@ export function useOlcumStream(active: boolean = true) {
             return;
           }
           setStatus('bagli');
-          if (typeof m.heartRate !== 'number') return;
+          if (typeof m.gsr !== 'number') return;
+          const sayiYaDaNull = (v: unknown) => (typeof v === 'number' ? v : null);
           const nokta: OlcumData = {
             timestamp: m.timestamp,
-            heartRate: m.heartRate,
+            heartRate: sayiYaDaNull(m.heartRate),
             gsr: m.gsr,
-            respiration: m.respiration,
+            respiration: sayiYaDaNull(m.respiration),
           };
           setData((prev) => [...prev.slice(-(MAX_NOKTA - 1)), nokta]);
         } catch {

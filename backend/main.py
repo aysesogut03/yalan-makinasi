@@ -1,18 +1,17 @@
 import asyncio
-import json
-from datetime import datetime
-from pathlib import Path
+import time
 from uuid import uuid4
 
 from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
-from schemas import LoginRequest, KatilimciCreate, OturumCreate
+import analiz
+import veritabani as vt
+from schemas import LoginRequest, KatilimciCreate, OturumCreate, OturumBitis, SoruSor, SoruCevap
 from auth import authenticate_user, create_access_token
 from kayit_okuyucu import (
-    CanliOkuyucu, canli_mi, en_guncel_oturum,
-    oturum_klasorleri, oturum_meta, oturum_ozeti,
+    CanliOkuyucu, canli_mi, en_guncel_oturum, oturum_ozeti, KAYIT_DIZINI,
 )
 
 app = FastAPI(title="Yalan Makinesi REST API", version="1.0")
@@ -25,33 +24,39 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-OTURUM_DOSYASI = Path(__file__).resolve().parent / "oturumlar.json"
-
-# Katılımcı veritabanı (Memory)
-KATILIMCILAR_DB = [
-    {"id": 1, "ad_soyad": "Ahmet Yılmaz", "yas": 25, "cinsiyet": "Erkek", "test_sayisi": 1},
-    {"id": 2, "ad_soyad": "Ayşe Kaya", "yas": 30, "cinsiyet": "Kadın", "test_sayisi": 1}
-]
+# Tablolar yoksa oluşturulur. backend/.env'de DATABASE_URL varsa ekibin ortak
+# PostgreSQL'i (Supabase), yoksa bu bilgisayardaki SQLite dosyası kullanılır.
+vt.kur()
+print("Veritabanı:", vt.nerede())
 
 
-class OturumBitis(BaseModel):
-    ortalama_bpm: float = 0.0
-    ortalama_gsr: float = 0.0
-    sure_sn: float = 0.0
-    yalan_skoru: float = 0.0
+@app.on_event("shutdown")
+def _kapanis():
+    vt.kapat()
 
 
-def kayitli_oturumlar():
+def _canli_klasor_adi():
+    """Veri hattının şu an yazdığı kayıt klasörü (okuyucu çalışmıyorsa None)."""
+    klasor = en_guncel_oturum()
+    return klasor.name if klasor is not None and canli_mi(klasor) else None
+
+
+def _oturum_sirasinda_yazilan_klasor(baslangic: float):
+    """Oturum başladıktan sonra veri yazılmış en son kayıt klasörü (kart arada sustuysa da bulunur)."""
+    klasor = en_guncel_oturum()
     try:
-        with open(OTURUM_DOSYASI, "r", encoding="utf-8") as f:
-            return json.load(f)
-    except (OSError, ValueError):
-        return []
+        if klasor is not None and (klasor / "olcumler.csv").stat().st_mtime >= baslangic:
+            return klasor.name
+    except OSError:
+        pass
+    return None
 
 
-def oturumlari_yaz(liste):
-    with open(OTURUM_DOSYASI, "w", encoding="utf-8") as f:
-        json.dump(liste, f, ensure_ascii=False, indent=2)
+def _oturum_veya_404(kayit_id: str, sorularla: bool = False):
+    oturum = vt.oturum_getir(kayit_id=kayit_id, sorularla=sorularla)
+    if oturum is None:
+        raise HTTPException(status_code=404, detail="Oturum bulunamadı")
+    return oturum
 
 
 # 1. Giriş Endpoint'i
@@ -69,79 +74,172 @@ def login(request: LoginRequest):
     }
 
 
-# 2. Katılımcıları Listeleme
+# 2. Katılımcılar
 @app.get("/api/katilimcilar")
 def get_katilimcilar():
-    return KATILIMCILAR_DB
+    return vt.katilimcilari_listele()
 
 
-# 3. Yeni Katılımcı Ekleme
 @app.post("/api/katilimcilar")
 def create_katilimci(katilimci: KatilimciCreate):
-    yeni_id = len(KATILIMCILAR_DB) + 1
-    yeni_katilimci = {"id": yeni_id, **katilimci.dict(), "test_sayisi": 0}
-    KATILIMCILAR_DB.append(yeni_katilimci)
-    return yeni_katilimci
+    ad, soyad = katilimci.ad_ve_soyad()
+    if not ad or not soyad:
+        raise HTTPException(status_code=400, detail="Ad ve soyad boş olamaz")
+    return vt.katilimci_ekle(ad, soyad, katilimci.yas, katilimci.cinsiyet, katilimci.notlar)
 
 
-# 4. Oturum Geçmişini Listeleme (veri hattı kayıtları + arayüzden kaydedilenler)
+@app.get("/api/katilimcilar/{katilimci_id}")
+def get_katilimci(katilimci_id: int):
+    katilimci = vt.katilimci_getir(katilimci_id)
+    if katilimci is None:
+        raise HTTPException(status_code=404, detail="Katılımcı bulunamadı")
+    katilimci["oturumlar"] = vt.oturumlari_listele(katilimci_id)
+    return katilimci
+
+
+@app.delete("/api/katilimcilar/{katilimci_id}")
+def delete_katilimci(katilimci_id: int):
+    if not vt.katilimci_sil(katilimci_id):
+        raise HTTPException(status_code=404, detail="Katılımcı bulunamadı")
+    return {"status": "success"}
+
+
+# 3. Oturumlar
 @app.get("/api/oturumlar")
 def get_oturumlar():
-    girdiler = []
-    for klasor in oturum_klasorleri():
-        meta = oturum_meta(klasor)
-        ozet = oturum_ozeti(klasor)
-        girdiler.append((klasor.name, {
-            "katilimci_id": 1,
-            "test_adi": meta.get("test_adi", f"Oturum - {klasor.name}"),
-            "notlar": meta.get("notlar", "Veri hattı kaydı"),
-            "ortalama_bpm": ozet["ortalama_bpm"],
-            "ortalama_gsr": ozet["ortalama_gsr"],
-            "yalan_skoru": 45.0,
-            "klasor_adi": klasor.name,
-            "sure_sn": ozet["sure_sn"],
-            "olcum_sayisi": ozet["olcum_sayisi"],
-            "atim_sayisi": ozet["atim_sayisi"],
-        }))
-    for kayit in kayitli_oturumlar():
-        girdiler.append((kayit.get("kaydedildi", ""), kayit))
-    girdiler.sort(key=lambda g: g[0])
-    return [{"id": i, **veri} for i, (_, veri) in enumerate(girdiler, start=1)]
+    return vt.oturumlari_listele()
 
 
 @app.get("/api/oturumlar/{oturum_id}")
 def get_oturum(oturum_id: int):
-    for oturum in get_oturumlar():
-        if oturum["id"] == oturum_id:
-            return oturum
-    raise HTTPException(status_code=404, detail="Oturum bulunamadı")
+    oturum = vt.oturum_getir(oturum_id=oturum_id, sorularla=True)
+    if oturum is None:
+        raise HTTPException(status_code=404, detail="Oturum bulunamadı")
+    klasor = KAYIT_DIZINI / oturum["klasor_adi"] if oturum.get("klasor_adi") else None
+    if klasor is not None and klasor.is_dir():
+        oturum["sinyal_ozeti"] = oturum_ozeti(klasor)
+    return oturum
 
 
-# 5. Yeni Oturum Oluşturma (oturumlar.json dosyasına kaydeder)
+# Yeni oturum: "Ölçüme geç" ile açılır, dönen kayit_id ile sorular ve sonuç bağlanır
 @app.post("/api/oturumlar")
 def create_oturum(oturum: OturumCreate):
-    kayit = oturum.dict()
-    klasor = en_guncel_oturum()
-    kayit["kayit_id"] = uuid4().hex[:12]
-    kayit["klasor_adi"] = klasor.name if klasor else None
-    kayit["kaydedildi"] = datetime.now().strftime("%Y-%m-%d_%H-%M-%S")
-    liste = kayitli_oturumlar()
-    liste.append(kayit)
-    oturumlari_yaz(liste)
+    if vt.katilimci_getir(oturum.katilimci_id) is None:
+        raise HTTPException(status_code=404, detail="Katılımcı bulunamadı")
+    kayit = vt.oturum_baslat(
+        kayit_id=uuid4().hex[:12],
+        katilimci_id=oturum.katilimci_id,
+        test_adi=oturum.test_adi,
+        notlar=oturum.notlar,
+        klasor_adi=_canli_klasor_adi(),
+    )
     return {"status": "success", "data": kayit}
 
 
-# 5b. Ölçüm bitince sonuçları oturuma yazma
+# Ölçüm bitince sonuçları oturuma yazma
 @app.put("/api/oturumlar/kayit/{kayit_id}")
 def bitir_oturum(kayit_id: str, bitis: OturumBitis):
-    liste = kayitli_oturumlar()
-    for kayit in liste:
-        if kayit.get("kayit_id") == kayit_id:
-            kayit.update(bitis.dict())
-            kayit["bitti"] = True
-            oturumlari_yaz(liste)
-            return {"status": "success", "data": kayit}
-    raise HTTPException(status_code=404, detail="Oturum bulunamadı")
+    oturum = _oturum_veya_404(kayit_id)
+    alanlar = bitis.model_dump(exclude_none=True)
+    # Oturum açılırken veri akmıyorduysa (okuyucu sonradan başlatıldı ya da kart sustu)
+    # klasör şimdi bulunur
+    if not oturum.get("klasor_adi"):
+        klasor_adi = _oturum_sirasinda_yazilan_klasor(oturum["baslangic"])
+        if klasor_adi:
+            alanlar["klasor_adi"] = klasor_adi
+    guncel = vt.oturum_guncelle(kayit_id, bitir=True, **alanlar)
+    # Oturum biter bitmez analiz edilir. Analiz yapılamazsa (ör. soru yok, ölçüm yok)
+    # oturum yine kaydedilir; nedeni "analiz_hatasi" olarak döner.
+    sonuc, hata = _analiz_et(guncel["id"])
+    return {"status": "success", "data": vt.oturum_getir(kayit_id=kayit_id, sorularla=True),
+            "analiz": sonuc, "analiz_hatasi": hata}
+
+
+def _analiz_et(oturum_id: int):
+    oturum = vt.oturum_getir(oturum_id=oturum_id, sorularla=True)
+    try:
+        sonuc = analiz.oturumu_analiz_et(oturum, KAYIT_DIZINI)
+    except analiz.AnalizHatasi as h:
+        return None, str(h)
+    analiz.sonuclari_kaydet(vt, oturum, sonuc)
+    return sonuc, None
+
+
+# Analizi (yeniden) çalıştırma: ör. yöntem değişince eski oturumlar yeniden hesaplanır
+@app.post("/api/oturumlar/{oturum_id}/analiz")
+def analiz_et(oturum_id: int):
+    if vt.oturum_getir(oturum_id=oturum_id) is None:
+        raise HTTPException(status_code=404, detail="Oturum bulunamadı")
+    sonuc, hata = _analiz_et(oturum_id)
+    if hata:
+        raise HTTPException(status_code=400, detail=hata)
+    return sonuc
+
+
+# Oturum Özeti grafiği için sinyal: GSR saniyede 5 nokta, nabız her temiz atımda,
+# soruların zamanı. Zamanlar oturum başından itibaren saniye.
+@app.get("/api/oturumlar/{oturum_id}/sinyal")
+def oturum_sinyali(oturum_id: int):
+    oturum = vt.oturum_getir(oturum_id=oturum_id, sorularla=True)
+    if oturum is None:
+        raise HTTPException(status_code=404, detail="Oturum bulunamadı")
+    if not oturum.get("klasor_adi") or not (KAYIT_DIZINI / oturum["klasor_adi"]).is_dir():
+        raise HTTPException(status_code=404, detail="Bu oturumun ölçüm kaydı bu bilgisayarda yok")
+    bas = oturum["baslangic"]
+    son = oturum.get("bitis") or time.time()
+    gsr_t, gsr_v, atimlar, _ = analiz.sinyalleri_oku(KAYIT_DIZINI / oturum["klasor_adi"], bas, son)
+    gsr = [{"t": round(t - bas, 2), "mv": v} for i, (t, v) in enumerate(zip(gsr_t, gsr_v)) if i % 10 == 0]
+    nabiz = [{"t": round(t - bas, 2), "bpm": round(b, 1)} for t, b in analiz.temiz_nabiz(atimlar)]
+    sorular = [{"sira": q["sira"], "tur": q["tur"], "metin": q["metin"], "t": round(q["t"] - bas, 2),
+                "tepki_var": q.get("tepki_var")} for q in oturum.get("sorular", [])]
+    return {"gsr": gsr, "nabiz": nabiz, "sorular": sorular}
+
+
+@app.delete("/api/oturumlar/{oturum_id}")
+def delete_oturum(oturum_id: int):
+    if not vt.oturum_sil(oturum_id):
+        raise HTTPException(status_code=404, detail="Oturum bulunamadı")
+    return {"status": "success"}
+
+
+# 4. Sorular: her soru, sorulduğu an (bilgisayar saati, Unix saniye) ile kaydedilir.
+# Bu saat veri hattının olcumler.csv / atimlar.csv dosyalarındaki "t" sütunuyla aynıdır;
+# böylece her sorudan sonraki GSR ve nabız tepkisi bulunabilir.
+@app.get("/api/oturumlar/kayit/{kayit_id}")
+def get_oturum_kayit(kayit_id: str):
+    """Canlı Ölçüm sayfası için: aktif oturum, katılımcısı ve şimdiye kadar sorulan sorular."""
+    oturum = _oturum_veya_404(kayit_id, sorularla=True)
+    oturum["katilimci"] = vt.katilimci_getir(oturum["katilimci_id"])
+    return oturum
+
+
+@app.get("/api/oturumlar/kayit/{kayit_id}/sorular")
+def get_sorular(kayit_id: str):
+    return _oturum_veya_404(kayit_id, sorularla=True)["sorular"]
+
+
+@app.post("/api/oturumlar/kayit/{kayit_id}/sorular")
+def soru_sor(kayit_id: str, soru: SoruSor):
+    # Zaman, istek gelir gelmez alınır: veritabanı sorgularının süresi sorunun
+    # zamanını kaydırmasın (tepki bu andan sonraki saniyelerde aranır).
+    soruldugu_an = round(time.time(), 3)
+    oturum = _oturum_veya_404(kayit_id)
+    if oturum["durum"] == "bitti":
+        raise HTTPException(status_code=400, detail="Bu oturum bitmiş; yeni soru eklenemez")
+    metin = soru.metin.strip()
+    if not metin:
+        raise HTTPException(status_code=400, detail="Soru metni boş olamaz")
+    yeni = vt.soru_ekle(oturum["id"], metin, soru.tur, soruldugu_an, soru.sure_sn)
+    return {"status": "success", "data": yeni}
+
+
+@app.put("/api/oturumlar/kayit/{kayit_id}/sorular/{sira}")
+def soru_cevapla(kayit_id: str, sira: int, cevap: SoruCevap):
+    oturum = _oturum_veya_404(kayit_id)
+    soru = vt.soru_guncelle(oturum["id"], sira, cevap=cevap.cevap)
+    if soru is None:
+        raise HTTPException(status_code=404, detail="Soru bulunamadı")
+    return {"status": "success", "data": soru}
 
 
 # 6. Canlı Veri WebSocket Akışı

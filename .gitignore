@@ -6,3 +6,6 @@ node_modules/
 esp32/*/build/
 backend/oturumlar.json
 
+backend/yalan_makinesi.db
+backend/.env
+.env
