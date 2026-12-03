@@ -13,6 +13,7 @@
 #     python3 baslat.py --wokwi            Wokwi ile (VS Code'da: Wokwi: Start Simulator)
 #     python3 baslat.py --adres COM3       gerçek ESP32 ile (macOS: /dev/cu.usbserial-0001)
 #     python3 baslat.py --goruntu          görüntü işlemeyi de açar (Windows, 8001 kapısı)
+#     python3 baslat.py --goruntu --kamera 1   başka kamera (telefon: DroidCam/Iriun) ya da --kamera http://…/video
 #     python3 baslat.py --sahte-goruntu    kamerasız sahte görüntü sunucusu (her işletim sistemi, 8001)
 #   Windows'ta "python3" yerine "python" yazılır.
 
@@ -154,7 +155,8 @@ def parcalari_hazirla(argumanlar: argparse.Namespace) -> tuple[list[Parca], str 
     parcalar.append(Parca("veri hattı", okuyucu, veri_hatti, 8765, bekleme_s=20))
     if argumanlar.goruntu:
         goruntu = KOK / "goruntu_isleme"
-        parcalar.append(Parca("görüntü", [str(ortam_python(goruntu)), "server.py", "--port", "8001"], goruntu, 8001,
+        kamera = ["--camera", argumanlar.kamera] if argumanlar.kamera else []
+        parcalar.append(Parca("görüntü", [str(ortam_python(goruntu)), "server.py", "--port", "8001"] + kamera, goruntu, 8001,
                               bekleme_s=90))
     elif argumanlar.sahte_goruntu:
         # Kamera ve MediaPipe gerekmez; backend'in Python ortamındaki fastapi/uvicorn yeter
@@ -264,6 +266,8 @@ def main(argv: list[str] | None = None) -> int:
     kaynak.add_argument("--adres", help="gerçek ESP32'nin seri portu (COM3, /dev/cu.usbserial-0001)")
     goruntu = komut_satiri.add_mutually_exclusive_group()
     goruntu.add_argument("--goruntu", action="store_true", help="görüntü işlemeyi de aç (Windows, 8001 kapısı)")
+    komut_satiri.add_argument("--kamera", help="görüntü için kamera numarası (0, 1, 2…) ya da telefon kamerası "
+                              "adresi (http://192.168.1.50:8080/video)")
     goruntu.add_argument("--sahte-goruntu", action="store_true",
                          help="kamerasız sahte görüntü sunucusunu aç (arayüzü denemek için, 8001 kapısı)")
     komut_satiri.add_argument("--sessiz", action="store_true", help="veri hattının saniyelik özetini gösterme")

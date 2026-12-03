@@ -194,7 +194,10 @@ def render(frame, pts, snap, cw, ch, banner=None, panel=True):
 def main():
     global latest
     ap = argparse.ArgumentParser()
-    ap.add_argument("--camera", type=int, default=0)
+    ap.add_argument("--camera", default="0",
+                    help="kamera numarası (0, 1, 2…) ya da telefon kamerası adresi "
+                         "(örn http://192.168.1.50:8080/video). DroidCam/Iriun gibi uygulamalar "
+                         "Windows'ta normal kamera gibi görünür: numarasını deneyin (1, 2…)")
     ap.add_argument("--port", type=int, default=8001)
     ap.add_argument("--host", default="127.0.0.1",
                     help="dinlenen adres (varsayılan: yalnızca bu bilgisayar; ağdan erişim için 0.0.0.0)")
@@ -229,13 +232,18 @@ def main():
                                            log_level="warning"))
     threading.Thread(target=server.run, daemon=True).start()
 
-    cap = cv2.VideoCapture(args.camera, cv2.CAP_DSHOW)
+    adres_mi = not args.camera.strip().isdigit()
+    if adres_mi:                                 # telefon / IP kamera akışı (FFmpeg ile okunur)
+        cap = cv2.VideoCapture(args.camera.strip())
+    else:
+        cap = cv2.VideoCapture(int(args.camera), cv2.CAP_DSHOW)
     if not cap.isOpened():
-        raise SystemExit("Kamera açılamadı")
+        raise SystemExit(f"Kamera açılamadı: {args.camera}. Başka bir numara deneyin (--camera 1) "
+                         "ya da telefon uygulamasının gösterdiği adresi yazın.")
     cap.set(cv2.CAP_PROP_FRAME_WIDTH, 640)
     cap.set(cv2.CAP_PROP_FRAME_HEIGHT, 480)
     cap.set(cv2.CAP_PROP_FPS, 30)
-    if args.exposure is not None:
+    if args.exposure is not None and not adres_mi:
         cap.set(cv2.CAP_PROP_AUTO_EXPOSURE, 0.25)    # DirectShow: 0.25 = manuel
         cap.set(cv2.CAP_PROP_EXPOSURE, args.exposure)
     print(f"Sunucu: http://localhost:{args.port}  (ws://localhost:{args.port}/ws)")
@@ -262,6 +270,9 @@ def main():
         if not ok:
             time.sleep(0.01)             # kamera kesilirse işlemciyi kilitleme
             continue
+        if frame.shape[1] > 640:                 # telefon kameraları büyük kare verir; analiz 640 genişlikte
+            frame = cv2.resize(frame, (640, round(frame.shape[0] * 640 / frame.shape[1])),
+                               interpolation=cv2.INTER_AREA)
         if not args.no_mirror:
             frame = cv2.flip(frame, 1)
         if lut is not None:

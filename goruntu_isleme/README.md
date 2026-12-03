@@ -50,6 +50,7 @@ OpenCV sürümü sabittir: pip'teki OpenCV 5.0 kamerayı indeksle açamıyor. Lo
 | Seçenek | Ne yapar |
 |---|---|
 | `--camera N`, `--port N` | kamera indeksi (0), sunucu portu (8001; 8000 backend'in) |
+| `--camera ADRES` | telefon/IP kamera akışı, örn `http://192.168.1.50:8080/video`. DroidCam ve Iriun Windows'ta normal kamera gibi görünür: `--camera 1` deneyin. Başlatıcıdan: `python baslat.py --goruntu --kamera 1` |
 | `--host H` | dinlenen adres; varsayılan `127.0.0.1` (yalnızca bu bilgisayar, `veri_hatti` gibi). Ağdan erişim için `0.0.0.0` |
 | `--no-preview` | önizleme penceresi olmadan çalış |
 | `--exposure N`, `--gamma G` | yukarıya bak |
