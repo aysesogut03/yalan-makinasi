@@ -48,5 +48,23 @@ class TcpSatirCikisi:
         except OSError as hata:
             raise BaglantiKoptu() from hata
 
+    def gelenleri_yaz(self) -> None:
+        """Bilgisayardan gelen satırları (G, R, D) ekrana yazar: gerçek ESP32'nin ekranı yerine.
+        G (görüntü skoru) saniyede bir geldiği için yalnızca değişince yazılır."""
+        tampon, son_g = b"", None
+        try:
+            while parca := self._soket.recv(1024):
+                tampon += parca
+                *satirlar, tampon = tampon.split(b"\n")
+                for satir in satirlar:
+                    metin = satir.decode("ascii", errors="replace").strip()
+                    if metin.startswith("G,"):
+                        if metin == son_g:
+                            continue
+                        son_g = metin
+                    print(f"[ekran] bilgisayardan: {metin}", flush=True)
+        except OSError:
+            pass
+
     def kapat(self) -> None:
         self._soket.close()

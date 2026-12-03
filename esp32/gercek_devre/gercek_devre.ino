@@ -21,6 +21,12 @@
 //     bilgisayar tarafında "ESP32 yeniden başladı" sanılmaz.
 //  8. Döngüyü bloklayan delay(300) kaldırıldı; ekran yazıları en sık 200 ms'de bir
 //     yenilenir, böylece ekran çizimi ölçüm hızını düşürmez.
+//  9. Bilgisayardan gelen satırlar okunur (veri_hatti/README.md, 4. bölüm):
+//       G,<0-100>  görüntü işlemenin canlı skoru (saniyede bir; -1 = yüz yok / kapalı)
+//       R,<0-100>  oturum bitince bilgisayarın birleşik tepki skoru (-1 = sil)
+//     Ekrandaki STRES göstergesi GSR/nabız tepkisine görüntü skorunu %20 ağırlıkla katar
+//     (bilgisayardaki analizle aynı oran). Görüntü gelmiyorsa gösterge v6'daki gibi çalışır.
+//     Sonuç gelince dalga alanının sağ üstünde "SONUC xx" yazar.
 
 #include <SPI.h>
 #include <Wire.h>
@@ -90,6 +96,14 @@ unsigned long parmakAlgilamaMs = 0;
 unsigned long parmakCekildiMs = 0;
 bool oncekiButon = HIGH;
 
+// --- BİLGİSAYARDAN GELENLER (G, R) ---
+#define GORUNTU_ESKIME_MS 3000   // Bu süre G gelmezse görüntü yok sayılır
+int goruntuSkor = -1;            // 0-100, -1: yok
+unsigned long goruntuMs = 0;
+int sonucSkor = -1;              // 0-100, -1: yok
+char gelenSatir[40];
+byte gelenUzunluk = 0;
+
 // =========================================================================
 // VERİ HATTI PROTOKOLÜ (v1)
 // =========================================================================
@@ -110,6 +124,34 @@ void atimGonder(unsigned long atimMs) {
 
 void hataGonder(const char *kod) {
   Serial.printf("E,%lu,%lu,%s\n", seq++, millis(), kod);
+}
+
+// Bilgisayardan gelen satırları bekletmeden okur
+void komutlariOku() {
+  while (Serial.available()) {
+    char c = Serial.read();
+    if (c == '\r') continue;
+    if (c != '\n') {
+      if (gelenUzunluk < sizeof(gelenSatir) - 1) gelenSatir[gelenUzunluk++] = c;
+      continue;
+    }
+    gelenSatir[gelenUzunluk] = '\0';
+    gelenUzunluk = 0;
+    if (gelenSatir[1] != ',') continue;
+    int deger = atoi(gelenSatir + 2);
+    if (deger < -1 || deger > 100) continue;
+    if (gelenSatir[0] == 'G') {
+      goruntuSkor = deger;
+      goruntuMs = millis();
+    } else if (gelenSatir[0] == 'R') {
+      sonucSkor = deger;
+    }
+    // D (metin satırı) bu ekranda kullanılmıyor
+  }
+}
+
+bool goruntuVar() {
+  return goruntuSkor >= 0 && millis() - goruntuMs < GORUNTU_ESKIME_MS;
 }
 
 void donguyuBekle(unsigned long donguBasi) {
@@ -364,16 +406,30 @@ void canliTakipDurumu(unsigned long simdi, int gsrYuzde, bool butonaBasildi) {
   if (simdi - sonEkranMs < EKRAN_ARALIGI_MS) return;
   sonEkranMs = simdi;
 
-  // Karttaki anlık gösterge (v6 ile aynı). Asıl analiz bilgisayarda, soru soru yapılır.
+  // Karttaki anlık gösterge. v6'nın eşikleri puana çevrilir: nabız normalin %10 üstü ya da
+  // GSR +10 → 50 puan (YUKSEK), nabız %20 üstü ya da GSR +25 → 100 puan (YALAN).
+  // Asıl analiz bilgisayarda, soru soru yapılır.
+  float bpmPuan = (currentBpm / (float)max(baseBpm, 1) - 1.0f) / 0.20f * 100.0f;
+  int gsrFark = gsrYuzde - baseGsr;
+  float gsrPuan = gsrFark <= 10 ? gsrFark * 5.0f : 50.0f + (gsrFark - 10) * 50.0f / 15.0f;
+  float kartPuan = constrain(max(bpmPuan, gsrPuan), 0.0f, 100.0f);
+
+  // Görüntü varsa %20 ağırlıkla katılır; eşikler de aynı oranda (100 → 80, 50 → 40) ölçeklenir,
+  // böylece görüntü sakinken GSR/nabız tek başına yine YALAN'a ulaşabilir.
+  bool gv = goruntuVar();
+  float puan = gv ? 0.8f * kartPuan + 0.2f * goruntuSkor : kartPuan;
+  float yalanEsigi = gv ? 80.0f : 100.0f;
+  float yuksekEsigi = gv ? 40.0f : 50.0f;
+
   uint16_t stresColor = ILI9341_GREEN;
   const char *durumText = "NORMAL   ";
-  int stresBarLength = map(gsrYuzde, 0, 100, 0, 296);
+  int stresBarLength = constrain((int)(puan / yalanEsigi * 296), 0, 296);
 
-  if (currentBpm > (baseBpm * 1.20) || gsrYuzde > (baseGsr + 25)) {
+  if (puan >= yalanEsigi) {
     stresColor = ILI9341_RED;
     durumText = "YALAN !!!";
     stresBarLength = 296;
-  } else if (currentBpm > (baseBpm * 1.10) || gsrYuzde > (baseGsr + 10)) {
+  } else if (puan >= yuksekEsigi) {
     stresColor = ILI9341_YELLOW;
     durumText = "YUKSEK   ";
   }
@@ -382,6 +438,19 @@ void canliTakipDurumu(unsigned long simdi, int gsrYuzde, bool butonaBasildi) {
   tft.setTextColor(stresColor, ILI9341_BLACK);
   tft.setCursor(95, 165);
   tft.print(durumText);
+
+  // Görüntü skoru (bilgisayardan): "GOZ:35" ya da "GOZ:--"
+  tft.setTextColor(ILI9341_MAGENTA, ILI9341_BLACK);
+  tft.setCursor(215, 165);
+  if (gv) tft.printf("GOZ:%-3d", goruntuSkor);
+  else tft.print("GOZ:-- ");
+
+  // Oturum sonucu (bilgisayarın birleşik tepki skoru); dalga alanına her seferinde yeniden yazılır
+  if (sonucSkor >= 0) {
+    tft.setTextColor(sonucSkor >= 60 ? ILI9341_RED : ILI9341_WHITE, ILI9341_BLACK);
+    tft.setCursor(190, 4);
+    tft.printf("SONUC %3d", sonucSkor);
+  }
 
   int bpmBarLength = constrain(map(currentBpm, 55, 135, 0, 296), 0, 296);
   tft.fillRect(12, 137, bpmBarLength, 16, ILI9341_CYAN);
@@ -430,6 +499,7 @@ void loop() {
   unsigned long simdi = millis();
 
   nabizFiltresiniGuncelle();  // Gerçek atımları (B) yakaladığı an gönderir
+  komutlariOku();             // Bilgisayardan G (görüntü) ve R (sonuç)
 
   int gsrHam = analogRead(GSR_PIN);
   int gsrYuzde = constrain(map(gsrHam, 4095, 1000, 0, 100), 0, 100);  // Yalnızca karttaki gösterge için

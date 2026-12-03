@@ -11,6 +11,7 @@
 #   hiç gelmezse (örneğin hız ayarı yanlışsa) biriken veriyi bozuk bir satır olarak
 #   verir. Projede pyserial kullanan tek dosya budur.
 
+import threading
 from collections.abc import Iterator
 
 try:
@@ -32,6 +33,7 @@ class SeriKaynak:
             self._port = serial.serial_for_url(adres, baudrate=baud, timeout=zaman_asimi_s)
         except (serial.SerialException, OSError, ValueError) as hata:
             raise BaglantiKurulamadi(f"{adres}: {hata}") from hata
+        self._yazma_kilidi = threading.Lock()
 
     def satirlar(self) -> Iterator[str]:
         tampon = b""
@@ -49,6 +51,16 @@ class SeriKaynak:
             if len(tampon) > EN_UZUN_SATIR:
                 yield tampon.decode("ascii", errors="replace")
                 tampon = b""
+
+    def yaz(self, satir: str) -> bool:
+        """Bilgisayardan ESP32'ye bir satır gönderir (README 4. bölüm: G, R, D). Okuma başka bir
+        iş parçacığında sürerken de çağrılabilir. Bağlantı kopmuşsa False döner."""
+        try:
+            with self._yazma_kilidi:
+                self._port.write((satir + "\n").encode("ascii"))
+            return True
+        except (serial.SerialException, OSError, UnicodeEncodeError):
+            return False
 
     def kapat(self) -> None:
         soket = getattr(self._port, "_socket", None)

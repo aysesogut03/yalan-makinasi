@@ -147,7 +147,11 @@ Gerektikçe yeni kodlar eklenir.
 
 | Tür | Biçim | Örnek | Açıklama |
 |---|---|---|---|
-| `D` ekran | `D,satır,metin` | `D,0,Tahmin: 7` | Küçük ekranın `satır` numaralı satırına (0–7) `metin` yazılır. Metin en fazla 21 karakter olabilir ve yalnızca ASCII içerir; Türkçe karakter kullanılmaz. |
+| `D` ekran | `D,satır,metin` | `D,0,Tahmin: 7` | Küçük ekranın `satır` numaralı satırına (0–7) `metin` yazılır. Metin en fazla 21 karakter olabilir ve yalnızca ASCII içerir; Türkçe karakter kullanılmaz. (`gercek_devre` bunu henüz göstermiyor.) |
+| `G` görüntü | `G,skor` | `G,35` | Görüntü işlemenin canlı skoru (0–100), saniyede bir. `-1`: yüz yok ya da görüntü kapalı. ESP32 bunu ekrandaki STRES göstergesine %20 ağırlıkla katar. |
+| `R` sonuç | `R,skor` | `R,73` | Oturum bitince bilgisayarın birleşik tepki skoru (0–100, GSR + nabız + görüntü). `-1`: ekrandaki sonucu sil (yeni oturum). |
+
+Bu satırları backend gönderir (`backend/kart.py`): okuyucunun canlı yayınına (`ws://127.0.0.1:8765`) `{"komut": "G,35"}` yollar, okuyucu biçimi doğrulayıp seri porta yazar. Bilinmeyen ya da bozuk komutlar atılır. Sahte ESP32 gelen satırları `[ekran] bilgisayardan: ...` diye yazar.
 
 ## 5. Diğer katmanlara verilen veri
 

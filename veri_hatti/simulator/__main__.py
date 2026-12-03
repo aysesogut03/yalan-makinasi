@@ -11,6 +11,7 @@
 
 import argparse
 import random
+import threading
 import time
 
 from .cihaz import SahteEsp32
@@ -48,6 +49,7 @@ def main(argv: list[str] | None = None) -> None:
         while True:
             cikis = sunucu.baglanti_bekle()
             print("Okuyucu bağlandı, veri gönderiliyor.", flush=True)
+            threading.Thread(target=cikis.gelenleri_yaz, daemon=True).start()
             esp32 = SahteEsp32(
                 saat=GercekSaat(),
                 gsr=SahteGsr(rastgele),

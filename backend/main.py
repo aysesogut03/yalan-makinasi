@@ -9,6 +9,7 @@ from pydantic import BaseModel
 import analiz
 import veritabani as vt
 import goruntu
+import kart
 from schemas import LoginRequest, KatilimciCreate, OturumCreate, OturumBitis, SoruSor, SoruCevap
 from auth import authenticate_user, create_access_token
 from kayit_okuyucu import (
@@ -32,17 +33,21 @@ print("Veritabanı:", vt.nerede())
 
 # Görüntü işleme sunucusu (goruntu_isleme/server.py) arka planda okunur; kapalıysa sorun değil.
 goruntu_istemcisi = goruntu.GoruntuIstemcisi(vt)
+# ESP32 ekranına canlı görüntü skoru ve oturum sonucu (veri hattı üzerinden)
+kart_bildirici = kart.KartBildirici(goruntu_istemcisi)
 
 
 @app.on_event("startup")
 def _acilis():
     goruntu_istemcisi.baslat()
+    kart_bildirici.baslat()
     print("Görüntü işleme adresi:", goruntu_istemcisi.adres)
 
 
 @app.on_event("shutdown")
 def _kapanis():
     goruntu_istemcisi.durdur()
+    kart_bildirici.durdur()
     vt.kapat()
 
 
@@ -146,6 +151,7 @@ def create_oturum(oturum: OturumCreate):
     )
     # Oturum açık kaldıkça görüntü değerleri bu oturuma yazılır
     goruntu_istemcisi.kayda_basla(kayit["id"])
+    kart_bildirici.sonuc_gonder(None)        # ekrandaki önceki sonucu sil
     return {"status": "success", "data": kayit}
 
 
@@ -165,6 +171,7 @@ def bitir_oturum(kayit_id: str, bitis: OturumBitis):
     # Oturum biter bitmez analiz edilir. Analiz yapılamazsa (ör. soru yok, ölçüm yok)
     # oturum yine kaydedilir; nedeni "analiz_hatasi" olarak döner.
     sonuc, hata = _analiz_et(guncel["id"])
+    kart_bildirici.sonuc_gonder(sonuc["yalan_skoru"] if sonuc else None)
     return {"status": "success", "data": vt.oturum_getir(kayit_id=kayit_id, sorularla=True),
             "analiz": sonuc, "analiz_hatasi": hata}
 

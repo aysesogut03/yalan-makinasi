@@ -171,7 +171,7 @@ Proje kökündeki `baslat.py` bütün sistemi tek komutla açar: backend, arayü
 | `python3 baslat.py --kur` | Yeni bir bilgisayarda bir kez: Python ortamlarını ve npm paketlerini kurar |
 | `python3 baslat.py` | Sahte ESP32 ile çalıştırır (donanım gerekmez) |
 | `python3 baslat.py --wokwi` | Wokwi simülasyonuyla çalıştırır; önce VS Code'da `Wokwi: Start Simulator` |
-| `python3 baslat.py --adres COM3` | Gerçek ESP32 ile çalıştırır (macOS'ta örneğin `/dev/cu.usbserial-0001`) |
+| `python3 baslat.py --adres COM3` | Gerçek ESP32 ile çalıştırır (macOS'ta örneğin `/dev/cu.usbserial-0001`). `--adres` verilmezse **sahte ESP32** açılır: veriler uydurmadır |
 | `python3 baslat.py --goruntu` | Görüntü işlemeyi de açar (yalnızca Windows, 8001 kapısı; kurulum için `--kur --goruntu`) |
 | `python3 baslat.py --sahte-goruntu` | Kamerasız sahte görüntü sunucusu: arayüzün Görüntü İşleme sayfasını macOS/Linux'ta denemek için |
 

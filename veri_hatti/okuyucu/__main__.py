@@ -49,11 +49,11 @@ def _argumanlari_oku(argv: list[str] | None) -> argparse.Namespace:
     return komut_satiri.parse_args(argv)
 
 
-def _canli_yayin(kapi: int):
+def _canli_yayin(kapi: int, komut_alici=None):
     try:
         from .dagitim.websocket_alici import WebSocketAlici
 
-        return WebSocketAlici(port=kapi)
+        return WebSocketAlici(port=kapi, komut_alici=komut_alici)
     except (ImportError, RuntimeError) as hata:
         print(f"Arayüze canlı yayın açılamadı, kayıt yine de sürüyor: {hata}", file=sys.stderr)
         return None
@@ -76,7 +76,8 @@ def main(argv: list[str] | None = None) -> int:
     alicilar = [kaydedici]
     if not argumanlar.sessiz:
         alicilar.append(KonsolAlici())
-    canli = None if argumanlar.canli_yok else _canli_yayin(argumanlar.canli_kapi)
+    # Canlı yayına bağlanan backend, ESP32 ekranına komut (G, R) da gönderebilir
+    canli = None if argumanlar.canli_yok else _canli_yayin(argumanlar.canli_kapi, komut_alici=kaynak.yaz)
     if canli is not None:
         alicilar.append(canli)
 
