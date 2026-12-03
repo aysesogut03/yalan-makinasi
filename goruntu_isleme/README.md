@@ -3,8 +3,8 @@
 Projenin 3. katmanı ([projenin ana README'si](../README.md)). Kameradan göz kırpma, bakış, baş hareketi, mimik ve yüze dokunma değerlerini çıkarır ve zaman damgalı JSON olarak yayınlar.
 
 - Sorumlu: C grubu
-- Durum: prototip çalışıyor (kamera → özellikler → canlı JSON); 3 kişilik kör testle ölçüldü; puanlamaya bağlanması bekliyor
-- Son güncelleme: 1 Kasım 2026
+- Durum: prototip çalışıyor (kamera → özellikler → canlı JSON → backend → arayüz); 3 kişilik kör testle ölçüldü; puanlamaya bağlanması bekliyor
+- Son güncelleme: 3 Aralık 2026
 
 > **Önemli sınır:** Bu katman yalan hükmü vermez. 3 kişilik kör testte görüntü değerleri yalanla yalnızca zayıf, kişiye bağlı bir ilişki gösterdi (6. bölüm). Skor, kişinin kendi baz çizgisine göre **ağız ve kaş hareketliliğini** söyler. Karar verme puanlamanın (5. katman) işidir.
 
@@ -22,9 +22,15 @@ Kamera görüntüsünü, diğer katmanların kullanabileceği zaman damgalı de�
 ## 2. Genel görünüm
 
 ```
-Kamera ─► vision.py (MediaPipe) ─► features.py ─► server.py ─┬─► ws://<ip>:8000/ws   saniyede bir JSON
-                                                             └─► GET /latest
+Kamera ─► vision.py (MediaPipe) ─► features.py ─► server.py ─┬─► GET /latest ─► backend/goruntu.py ─┬─► arayüz (ws /ws/goruntu)
+            (kapı 8001)                                      │                                      └─► veri tabanı (goruntu_olcumleri)
+                                                             ├─► ws://<ip>:8001/ws   saniyede bir JSON
+                                                             └─► GET /video          yüz ağı çizili canlı görüntü ─► arayüz
 ```
+
+**Arayüz ve backend bağlantısı:** Backend (8000) bu sunucuyu saniyede bir okur. Arayüzdeki **Görüntü İşleme** sayfası canlı değerleri, kamera görüntüsünü, kalibrasyonu ve 15 özelliği gösterir; Canlı Ölçüm sayfasında kısa bir görüntü şeridi, Oturum Özeti'nde soru soru görüntü tepkisi vardır. Bir oturum açıkken (Yeni Oturum → "Ölçüme geç" ile Durdur arası) değerler veri tabanının `goruntu_olcumleri` tablosuna yazılır. Kamera görüntüsü hiçbir yere kaydedilmez. Sunucu adresi backend'de `GORUNTU_URL` ile değiştirilebilir (varsayılan `http://127.0.0.1:8001`).
+
+**Kamerasız deneme:** `sahte_sunucu.py` aynı JSON'u rastgele değerlerle üretir (kamera, OpenCV, MediaPipe gerekmez; her işletim sisteminde çalışır). Proje kökünden `python3 baslat.py --sahte-goruntu`.
 
 Veri yukarı akar: bu katman, ana README'deki kuralla uyumlu olarak yalnızca çıktısını yayınlar ve kimin kullandığını bilmez. Sensörler bu katmana değil, `veri_hatti/`'na bağlanır.
 
@@ -36,14 +42,14 @@ Windows gerekir (kamera için DirectShow, panel yazı tipi için Segoe UI). Pyth
 cd goruntu_isleme
 python -m venv .venv
 .venv\Scripts\python -m pip install -r requirements.txt
-.venv\Scripts\python server.py --exposure -5 --gamma 2.2
+.venv\Scripts\python server.py --exposure -5 --gamma 2.2      # kapı 8001
 ```
 
 OpenCV sürümü sabittir: pip'teki OpenCV 5.0 kamerayı indeksle açamıyor. Loş ortamda kamera 15 FPS'e düşer; `--exposure -5` pozlamayı kısıp 30 FPS verir, `--gamma 2.2` görüntüyü aydınlatır. Odayı aydınlatmak en sağlam çözümdür.
 
 | Seçenek | Ne yapar |
 |---|---|
-| `--camera N`, `--port N` | kamera indeksi (0), sunucu portu (8000) |
+| `--camera N`, `--port N` | kamera indeksi (0), sunucu portu (8001; 8000 backend'in) |
 | `--host H` | dinlenen adres; varsayılan `127.0.0.1` (yalnızca bu bilgisayar, `veri_hatti` gibi). Ağdan erişim için `0.0.0.0` |
 | `--no-preview` | önizleme penceresi olmadan çalış |
 | `--exposure N`, `--gamma G` | yukarıya bak |
@@ -55,7 +61,7 @@ Pencere tuşları: `q` çık · `c` yeniden kalibre et · `f` tam ekran · `s` e
 
 ## 4. Verdiği veri
 
-Her saniye bir JSON, `ws://<ip>:8000/ws` üzerinden. Ekibin canlı akış kuralındaki gibi her mesajda `"tur"` alanı vardır (`"goruntu"`), böylece `olcum` ve `atim` mesajlarıyla karışmaz. Zaman, ana README'deki ortak saat kuralına uyar: `t` = `time.time()`.
+Her saniye bir JSON, `ws://<ip>:8001/ws` ve `GET /latest` üzerinden. Ekibin canlı akış kuralındaki gibi her mesajda `"tur"` alanı vardır (`"goruntu"`), böylece `olcum` ve `atim` mesajlarıyla karışmaz. Zaman, ana README'deki ortak saat kuralına uyar: `t` = `time.time()`.
 
 ```jsonc
 {
@@ -137,14 +143,14 @@ Kameradan alınan ekran görüntüleri (`screenshots/`) ve deneklerin davranış
 
 - Görüntü işleme değerlerinin kayıt biçimi (4. bölümdeki öneri) ekipçe onaylanmalı.
 - Puanlama, bu değerleri soru anına göre nasıl kullanacak: hangi özellikler, hangi pencere?
-- Arayüz görüntü değerlerini göstermek isterse `ws://<ip>:8000/ws`'ye ayrıca bağlanmalı (`veri_hatti` akışı 8765'te).
 - Otomatik test yok; `veri_hatti/tests/` gibi bir test klasörü eklenebilir.
 
 ## 9. Dosyalar
 
 | Dosya | İçerik |
 |---|---|
-| `server.py` | kamera döngüsü, WebSocket/HTTP sunucusu, önizleme penceresi, kayıt |
+| `server.py` | kamera döngüsü, WebSocket/HTTP sunucusu, canlı görüntü (`/video`), önizleme penceresi, kayıt |
+| `sahte_sunucu.py` | kamerasız sahte sunucu: aynı JSON, rastgele değerler (arayüzü denemek için) |
 | `vision.py` | yüz/göz/el analizi, özellik pencereleri, skor |
 | `features.py` | 15 özelliğin listesi, sapma tabanları, skor ve kalibrasyon ayarları |
 | `hud.py` | önizleme paneli ve rehberli kayıt bandı |

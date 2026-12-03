@@ -5,6 +5,7 @@ import {
 import {
   sessionService, AnalizSonucu, OturumDetay, OturumSinyali, SoruTuru,
 } from '../services/api';
+import { GoruntuOturumOzeti } from '../components/GoruntuOturumOzeti';
 
 // Oturum Özeti: kalibrasyon (kişinin normal değerleri), soru soru tepkiler, yalan oranı ve
 // GSR/nabız grafiği. Analiz backend'de yapılır (backend/analiz.py); bu sayfa açılınca analiz
@@ -84,6 +85,7 @@ export const SessionSummary: React.FC = () => {
   const [sinyal, setSinyal] = useState<OturumSinyali | null>(null);
   const [yukleniyor, setYukleniyor] = useState(true);
   const [hata, setHata] = useState('');
+  const [yenileme, setYenileme] = useState(0);
 
   // Oturum listesi; açılışta en son oturum (ya da Canlı Ölçüm'den yeni bitirilen) seçilir
   useEffect(() => {
@@ -107,6 +109,7 @@ export const SessionSummary: React.FC = () => {
     setAnalizHatasi('');
     setAnaliz(null);
     setSinyal(null);
+    setYenileme((n) => n + 1);
     try {
       try {
         setAnaliz(await sessionService.analyze(id));
@@ -301,6 +304,9 @@ export const SessionSummary: React.FC = () => {
           <p className="text-xs text-gray-400">Ölçüm dosyaları bu bilgisayarda olmadığı için grafik gösterilemiyor.</p>
         )}
       </div>
+
+      {/* Görüntü işleme */}
+      <GoruntuOturumOzeti oturumId={oturum.id} yenile={yenileme} />
 
       {/* Soru soru sonuçlar */}
       <div className="rounded-3xl border border-gray-100 bg-white p-6 shadow-card">

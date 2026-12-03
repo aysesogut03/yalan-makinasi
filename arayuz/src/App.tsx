@@ -7,6 +7,7 @@ import { NewSession } from './pages/NewSession';
 import { LiveMeasure } from './pages/LiveMeasure';
 import { SessionHistory } from './pages/SessionHistory';
 import { SessionSummary } from './pages/SessionSummary';
+import { VisionPage } from './pages/VisionPage';
 import { Login } from './pages/Login';
 import { authService } from './services/api';
 import type { BaglantiDurumu } from './services/websocket';
@@ -71,8 +72,10 @@ export function App() {
           )}
 
           {activeTab === 'canli-olcum' && (
-            <LiveMeasure onDurum={setDurum} />
+            <LiveMeasure onDurum={setDurum} onGoToVision={() => setActiveTab('goruntu')} />
           )}
+
+          {activeTab === 'goruntu' && <VisionPage />}
 
           {activeTab === 'oturum-ozeti' && <SessionSummary />}
 

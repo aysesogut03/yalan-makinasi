@@ -37,6 +37,7 @@ const PAGE_META: Record<string, { title: string; hint: string }> = {
   'katilimcilar': { title: 'Katılımcılar', hint: 'Kayıtlı katılımcı listesi' },
   'yeni-oturum': { title: 'Yeni Oturum', hint: 'Oturum hazırlığı' },
   'canli-olcum': { title: 'Canlı Sinyal / Ölçüm', hint: 'Gerçek zamanlı akış' },
+  'goruntu': { title: 'Görüntü İşleme', hint: 'Kamera ve yüz analizi' },
   'oturum-ozeti': { title: 'Oturum Özeti', hint: 'Sonuç görünümü' },
   'oturum-gecmisi': { title: 'Oturum Geçmişi', hint: 'Önceki oturumlar' },
   'ayarlar': { title: 'Ayarlar', hint: 'Sistem tercihleri' },

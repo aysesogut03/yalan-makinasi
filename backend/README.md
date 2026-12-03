@@ -46,6 +46,7 @@ Tablolar yoksa backend açılışta kendisi oluşturur.
 | `katilimcilar` | ad, soyad, yaş, cinsiyet, notlar |
 | `oturumlar` | katılımcı, başlangıç/bitiş, süre, ortalama nabız ve GSR, normal (kalibrasyon) değerleri, yalan oranı, yalan skoru, ham verinin CSV klasörü (`klasor_adi`) |
 | `sorular` | oturum, sıra, metin, tür (`notr` / `kontrol` / `asil`), sorulduğu an (`t`), cevap, GSR ve nabız tepkisi, skor, tepki var mı |
+| `goruntu_olcumleri` | oturum boyunca saniyede bir görüntü işleme değeri: yüz var mı, ifade skoru, göz kırpma, bakış kaçırma, mikro ifade, yüze dokunma, baş jesti, hareket |
 
 Şema `veritabani.py` içinde tanımlıdır. Zamanlar Unix saniyesidir ve veri hattının CSV'lerindeki
 `t` sütunuyla aynı saattir.
@@ -67,3 +68,20 @@ SQLite'ta biriken kayıtları ortak veri tabanına aktarmak için (yalnızca Sup
 ```
 .venv/bin/python sqlite_aktar.py
 ```
+
+## Görüntü işleme
+
+Backend, görüntü işleme sunucusunu (`goruntu_isleme/server.py`, kapı 8001) saniyede bir okur
+(`goruntu.py`). Sunucu kapalıysa backend normal çalışır, yalnızca görüntü değerleri boş kalır.
+Adres değişecekse `backend/.env`'ye `GORUNTU_URL=http://127.0.0.1:8001` yazılır.
+
+| Uç | Ne yapar |
+|---|---|
+| `GET /api/goruntu/durum` | bağlı mı, hangi oturuma kaydediyor, son değerler |
+| `POST /api/goruntu/kalibre` | kişinin baz çizgisini yeniden alır (45 sn) |
+| `WS /ws/goruntu` | arayüz için saniyede bir aynı durum |
+| `GET /api/oturumlar/{id}/goruntu` | oturumun görüntü zaman serisi ve soru soru görüntü tepkisi |
+
+Görüntü tepkisi: sorudan 1-10 sn sonraki ortalama ifade skorunun, ilk asıl sorudan önceki
+normal değere göre z-skoru (≥ 1 ise "artış var"). Bu değer `sorular` tablosuna yazılmaz ve
+tepki skoruna (`analiz.py`) katılmaz; puanlamaya nasıl katılacağı ekipçe kararlaştırılmalı.

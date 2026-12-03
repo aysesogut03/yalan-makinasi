@@ -1,11 +1,13 @@
 """Kamerayı çalıştırır, her saniye JSON yayınlar.
 
-Arayüz için:
-  WebSocket  ws://localhost:8000/ws        -> saniyede bir JSON
-  GET        http://localhost:8000/latest   -> son JSON
-  POST       http://localhost:8000/calibrate -> kalibrasyonu yeniden başlat
-ESP32 için:
-  POST       http://<pc-ip>:8000/sensors    body: {"bpm":78,"gsr":4.2,"resp_rate":15}
+Varsayılan kapı 8001 (8000 backend'in). Backend bu sunucuyu okuyup arayüze aktarır
+(backend/goruntu.py); arayüz yalnızca kamera görüntüsünü doğrudan buradan alır.
+  WebSocket  ws://localhost:8001/ws         -> saniyede bir JSON
+  GET        http://localhost:8001/latest    -> son JSON
+  GET        http://localhost:8001/video     -> yüz ağı çizilmiş canlı görüntü (MJPEG, kaydedilmez)
+  POST       http://localhost:8001/calibrate -> kalibrasyonu yeniden başlat
+Eski prototipten (kullanılmıyor):
+  POST       http://<pc-ip>:8001/sensors    body: {"bpm":78,"gsr":4.2,"resp_rate":15}
 
 Çalıştır: python server.py            (önizleme penceresi: q ile çık, c ile kalibre et)
           python server.py --no-preview
@@ -25,6 +27,7 @@ import numpy as np
 import uvicorn
 from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 
 from guided import Guided
@@ -43,6 +46,10 @@ rec = {"on": False, "label": ""}       # kayıt modu durumu
 blind = {"on": False}                   # rehberli kayıtta skor gizlenir (kör test)
 recal = {"req": False}                  # /calibrate isteği; kamera döngüsü kendi iş parçacığında uygular
 sensors = {"t": 0.0, "bpm": None, "gsr": None, "resp_rate": None}
+# Arayüzdeki canlı görüntü: kamera döngüsü yalnızca izleyen varken JPEG üretir.
+# Kareler bellekte tek kopya tutulur, diske yazılmaz (kişisel veri).
+video = {"jpg": None, "seq": 0, "izleyen": 0}
+VIDEO_FPS = 15
 SENSOR_TIMEOUT = 5.0     # sn; bu kadar süre veri gelmezse null yap
 
 
@@ -84,6 +91,25 @@ def calibrate():
     return {"ok": True}
 
 
+@app.get("/video")
+async def get_video():
+    """multipart/x-mixed-replace akışı: tarayıcıda <img src=".../video"> ile oynar."""
+    async def akis():
+        video["izleyen"] += 1
+        son = -1
+        try:
+            while True:
+                if video["seq"] != son and video["jpg"] is not None:
+                    son, jpg = video["seq"], video["jpg"]
+                    yield (b"--kare\r\nContent-Type: image/jpeg\r\nContent-Length: "
+                           + str(len(jpg)).encode() + b"\r\n\r\n" + jpg + b"\r\n")
+                await asyncio.sleep(1 / VIDEO_FPS / 2)
+        finally:
+            video["izleyen"] -= 1
+    return StreamingResponse(akis(), media_type="multipart/x-mixed-replace; boundary=kare",
+                             headers={"Cache-Control": "no-store"})
+
+
 @app.websocket("/ws")
 async def ws(sock: WebSocket):
     await sock.accept()
@@ -117,7 +143,7 @@ HAND_CONNECTIONS = list(mp.solutions.hands.HAND_CONNECTIONS)
 WIN = "Yalan Makinesi - Goruntu"
 
 
-def render(frame, pts, snap, cw, ch, banner=None):
+def render(frame, pts, snap, cw, ch, banner=None, panel=True):
     """Kareyi pencere boyutuna (cw x ch) büyütür ve çizimleri büyütülmüş görüntüye yapar.
 
     Çizim analiz çözünürlüğünde (640x480) yapılıp sonra büyütülseydi panel ve yazılar
@@ -156,6 +182,8 @@ def render(frame, pts, snap, cw, ch, banner=None):
     canvas = np.zeros((ch, cw, 3), np.uint8)     # pencereye ortala, 1:1 göster
     ox, oy = (cw - dw) // 2, (ch - dh) // 2
     canvas[oy:oy + dh, ox:ox + dw] = disp
+    if not panel:                                # arayüz akışı: değerler arayüzde gösterilir
+        return canvas
     ui = min(max(dh / 720, 1.0), 1.4)            # panel ölçeği: büyür ama sınırlı
     draw_panel(canvas, snap, scale=ui, x0=ox + 12 * ui, y0=oy + 12 * ui)
     if banner:
@@ -167,7 +195,7 @@ def main():
     global latest
     ap = argparse.ArgumentParser()
     ap.add_argument("--camera", type=int, default=0)
-    ap.add_argument("--port", type=int, default=8000)
+    ap.add_argument("--port", type=int, default=8001)
     ap.add_argument("--host", default="127.0.0.1",
                     help="dinlenen adres (varsayılan: yalnızca bu bilgisayar; ağdan erişim için 0.0.0.0)")
     ap.add_argument("--no-preview", action="store_true")
@@ -227,7 +255,7 @@ def main():
         # WINDOW_NORMAL: yeniden boyutlandırılabilir; KEEPRATIO: 4:3 oranı bozulmaz
         cv2.namedWindow(WIN, cv2.WINDOW_NORMAL | cv2.WINDOW_KEEPRATIO)
         cv2.resizeWindow(WIN, 960, 720)
-    last_snap = 0.0
+    last_snap = last_video = 0.0
     snap = None
     while True:
         ok, frame = cap.read()
@@ -254,6 +282,15 @@ def main():
                 writer.writerow([f"{snap['t']:.2f}", rec["label"], snap["score_mode"]]
                                 + [snap["features"][k] for k in FEATURES])
                 csv_file.flush()
+        if video["izleyen"] > 0 and snap and time.time() - last_video >= 1 / VIDEO_FPS:
+            last_video = time.time()
+            h, w = frame.shape[:2]
+            ok_jpg, jpg = cv2.imencode(".jpg", render(frame, pts, snap, w, h, panel=False),
+                                       [cv2.IMWRITE_JPEG_QUALITY, 70])
+            if ok_jpg:
+                video["jpg"], video["seq"] = jpg.tobytes(), video["seq"] + 1
+        elif video["izleyen"] == 0:
+            video["jpg"] = None
         if not args.no_preview:
             if snap:
                 _, _, cw, ch = cv2.getWindowImageRect(WIN)

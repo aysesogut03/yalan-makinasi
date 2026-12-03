@@ -14,6 +14,7 @@
 #   katilimcilar  kim test edildi
 #   oturumlar     bir katılımcının bir testi: normal (kalibrasyon) değerleri, özetler, yalan oranı
 #   sorular       oturumda sorulan her soru: ne zaman soruldu, cevap, tepki ve karar
+#   goruntu_olcumleri  görüntü işlemenin oturum boyunca saniyede bir verdiği yüz değerleri
 #
 # Zamanlar Unix saniyesidir (bilgisayar saati); veri hattı CSV'lerindeki "t" ile aynı saattir.
 
@@ -80,8 +81,29 @@ CREATE TABLE IF NOT EXISTS sorular (
     UNIQUE (oturum_id, sira)
 );
 
+CREATE TABLE IF NOT EXISTS goruntu_olcumleri (
+    id              {kimlik},
+    oturum_id       INTEGER NOT NULL REFERENCES oturumlar(id) ON DELETE CASCADE,
+    t               {ondalik} NOT NULL,
+    yuz_var         INTEGER NOT NULL,
+    kalibrasyon     INTEGER NOT NULL DEFAULT 0,
+    ifade_skoru     {ondalik},
+    kirpma_dk       {ondalik},
+    kirpma_ms       {ondalik},
+    bakis_kacirma   INTEGER,
+    bakis_yonu      TEXT,
+    mikro_ifade     INTEGER,
+    yuze_dokunma    INTEGER,
+    dokunma_bolgesi TEXT,
+    bas_jesti       TEXT,
+    hareket         {ondalik},
+    gulumseme_std   {ondalik},
+    kas_catma_std   {ondalik}
+);
+
 CREATE INDEX IF NOT EXISTS ix_oturumlar_katilimci ON oturumlar(katilimci_id);
 CREATE INDEX IF NOT EXISTS ix_sorular_oturum ON sorular(oturum_id);
+CREATE INDEX IF NOT EXISTS ix_goruntu_oturum ON goruntu_olcumleri(oturum_id, t);
 """
 # Sütunların anlamı:
 #   oturumlar.klasor_adi        veri_hatti/kayitlar/ altındaki CSV klasörü
@@ -92,6 +114,8 @@ CREATE INDEX IF NOT EXISTS ix_sorular_oturum ON sorular(oturum_id);
 #   sorular.sure_sn             ölçüm başından beri geçen süre (gösterim için)
 #   sorular.gsr_tepki/nabiz_tepki  soru sonrası artış, normal değerlere göre z-skoru
 #   sorular.tepki_var           1: belirgin tepki, 0: yok, NULL: henüz analiz edilmedi
+#   goruntu_olcumleri.ifade_skoru  0-1, ağız/kaş hareketliliği (kişinin baz çizgisine göre); kalibrasyonda NULL
+#   goruntu_olcumleri.kirpma_dk    dakikadaki göz kırpma (son 30 sn); bakis_kacirma/mikro_ifade son 10 sn'deki sayı
 
 OTURUM_SONUC_ALANLARI = {
     "ortalama_bpm", "ortalama_gsr", "sure_sn",
@@ -220,7 +244,7 @@ def kur() -> None:
             # bu API'nin anahtarı gizli değildir. RLS açık ve hiç izin (policy) yokken o
             # API tablolara erişemez. Backend tablo sahibi (postgres) olarak doğrudan
             # bağlandığı için RLS'den etkilenmez.
-            for tablo in ("katilimcilar", "oturumlar", "sorular"):
+            for tablo in ("katilimcilar", "oturumlar", "sorular", "goruntu_olcumleri"):
                 db.calistir(f"ALTER TABLE {tablo} ENABLE ROW LEVEL SECURITY")
 
 
@@ -338,3 +362,30 @@ def soru_guncelle(oturum_id: int, sira: int, **alanlar) -> dict | None:
             db.calistir(f"UPDATE sorular SET {atamalar} WHERE oturum_id = ? AND sira = ?",
                         (*alanlar.values(), oturum_id, sira))
         return db.bir("SELECT * FROM sorular WHERE oturum_id = ? AND sira = ?", (oturum_id, sira))
+
+
+# --- GÖRÜNTÜ ÖLÇÜMLERİ ---
+
+GORUNTU_ALANLARI = (
+    "t", "yuz_var", "kalibrasyon", "ifade_skoru", "kirpma_dk", "kirpma_ms", "bakis_kacirma",
+    "bakis_yonu", "mikro_ifade", "yuze_dokunma", "dokunma_bolgesi", "bas_jesti", "hareket",
+    "gulumseme_std", "kas_catma_std",
+)
+
+
+def goruntu_ekle(oturum_id: int, satirlar: list[dict]) -> int:
+    """Görüntü değerlerini toplu yazar (backend/goruntu.py birkaç saniyede bir çağırır)."""
+    if not satirlar:
+        return 0
+    sutunlar = ", ".join(("oturum_id",) + GORUNTU_ALANLARI)
+    yer = ", ".join("?" * (len(GORUNTU_ALANLARI) + 1))
+    with baglan() as db:
+        for satir in satirlar:
+            db.calistir(f"INSERT INTO goruntu_olcumleri ({sutunlar}) VALUES ({yer})",
+                        (oturum_id, *(satir.get(a) for a in GORUNTU_ALANLARI)))
+    return len(satirlar)
+
+
+def goruntu_olcumleri(oturum_id: int) -> list[dict]:
+    with baglan() as db:
+        return db.hepsi("SELECT * FROM goruntu_olcumleri WHERE oturum_id = ? ORDER BY t", (oturum_id,))

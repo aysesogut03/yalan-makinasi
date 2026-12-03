@@ -13,6 +13,7 @@
 #     python3 baslat.py --wokwi            Wokwi ile (VS Code'da: Wokwi: Start Simulator)
 #     python3 baslat.py --adres COM3       gerçek ESP32 ile (macOS: /dev/cu.usbserial-0001)
 #     python3 baslat.py --goruntu          görüntü işlemeyi de açar (Windows, 8001 kapısı)
+#     python3 baslat.py --sahte-goruntu    kamerasız sahte görüntü sunucusu (her işletim sistemi, 8001)
 #   Windows'ta "python3" yerine "python" yazılır.
 
 import argparse
@@ -155,6 +156,10 @@ def parcalari_hazirla(argumanlar: argparse.Namespace) -> tuple[list[Parca], str 
         goruntu = KOK / "goruntu_isleme"
         parcalar.append(Parca("görüntü", [str(ortam_python(goruntu)), "server.py", "--port", "8001"], goruntu, 8001,
                               bekleme_s=90))
+    elif argumanlar.sahte_goruntu:
+        # Kamera ve MediaPipe gerekmez; backend'in Python ortamındaki fastapi/uvicorn yeter
+        parcalar.append(Parca("sahte görüntü", [str(ortam_python(backend)), "sahte_sunucu.py", "--port", "8001"],
+                              KOK / "goruntu_isleme", 8001))
     return parcalar, ("wokwi" if argumanlar.wokwi else None)
 
 
@@ -164,7 +169,9 @@ def eksikleri_bul(parcalar: list[Parca]) -> list[str]:
         eksik.append("npm bulunamadı: Node.js kurulmalı (https://nodejs.org)")
     if not (KOK / "arayuz" / "node_modules").exists():
         eksik.append("arayuz/node_modules yok")
-    for klasor in sorted({p.klasor for p in parcalar if p.klasor.name != "arayuz"}):
+    # Her parçanın kullandığı Python ortamı (sahte görüntü, backend'in ortamını kullanır)
+    ortamlar = {Path(p.komut[0]).parents[2] for p in parcalar if p.klasor.name != "arayuz"}
+    for klasor in sorted(ortamlar):
         if not ortam_python(klasor).exists():
             eksik.append(f"{klasor.name}/.venv yok")
     return eksik
@@ -211,7 +218,10 @@ def main(argv: list[str] | None = None) -> int:
     kaynak = komut_satiri.add_mutually_exclusive_group()
     kaynak.add_argument("--wokwi", action="store_true", help="Wokwi simülasyonuna bağlan (4000 kapısı)")
     kaynak.add_argument("--adres", help="gerçek ESP32'nin seri portu (COM3, /dev/cu.usbserial-0001)")
-    komut_satiri.add_argument("--goruntu", action="store_true", help="görüntü işlemeyi de aç (Windows, 8001 kapısı)")
+    goruntu = komut_satiri.add_mutually_exclusive_group()
+    goruntu.add_argument("--goruntu", action="store_true", help="görüntü işlemeyi de aç (Windows, 8001 kapısı)")
+    goruntu.add_argument("--sahte-goruntu", action="store_true",
+                         help="kamerasız sahte görüntü sunucusunu aç (arayüzü denemek için, 8001 kapısı)")
     komut_satiri.add_argument("--sessiz", action="store_true", help="veri hattının saniyelik özetini gösterme")
     komut_satiri.add_argument("--tarayici-yok", action="store_true", help="tarayıcıyı kendiliğinden açma")
     komut_satiri.add_argument("--kur", action="store_true", help="ortamları ve paketleri kur, sonra çık")

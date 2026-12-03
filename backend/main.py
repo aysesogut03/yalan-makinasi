@@ -8,6 +8,7 @@ from pydantic import BaseModel
 
 import analiz
 import veritabani as vt
+import goruntu
 from schemas import LoginRequest, KatilimciCreate, OturumCreate, OturumBitis, SoruSor, SoruCevap
 from auth import authenticate_user, create_access_token
 from kayit_okuyucu import (
@@ -29,9 +30,19 @@ app.add_middleware(
 vt.kur()
 print("Veritabanı:", vt.nerede())
 
+# Görüntü işleme sunucusu (goruntu_isleme/server.py) arka planda okunur; kapalıysa sorun değil.
+goruntu_istemcisi = goruntu.GoruntuIstemcisi(vt)
+
+
+@app.on_event("startup")
+def _acilis():
+    goruntu_istemcisi.baslat()
+    print("Görüntü işleme adresi:", goruntu_istemcisi.adres)
+
 
 @app.on_event("shutdown")
 def _kapanis():
+    goruntu_istemcisi.durdur()
     vt.kapat()
 
 
@@ -133,6 +144,8 @@ def create_oturum(oturum: OturumCreate):
         notlar=oturum.notlar,
         klasor_adi=_canli_klasor_adi(),
     )
+    # Oturum açık kaldıkça görüntü değerleri bu oturuma yazılır
+    goruntu_istemcisi.kayda_basla(kayit["id"])
     return {"status": "success", "data": kayit}
 
 
@@ -147,6 +160,7 @@ def bitir_oturum(kayit_id: str, bitis: OturumBitis):
         klasor_adi = _oturum_sirasinda_yazilan_klasor(oturum["baslangic"])
         if klasor_adi:
             alanlar["klasor_adi"] = klasor_adi
+    goruntu_istemcisi.kaydi_durdur(oturum["id"])
     guncel = vt.oturum_guncelle(kayit_id, bitir=True, **alanlar)
     # Oturum biter bitmez analiz edilir. Analiz yapılamazsa (ör. soru yok, ölçüm yok)
     # oturum yine kaydedilir; nedeni "analiz_hatasi" olarak döner.
@@ -197,6 +211,7 @@ def oturum_sinyali(oturum_id: int):
 
 @app.delete("/api/oturumlar/{oturum_id}")
 def delete_oturum(oturum_id: int):
+    goruntu_istemcisi.kaydi_durdur(oturum_id)
     if not vt.oturum_sil(oturum_id):
         raise HTTPException(status_code=404, detail="Oturum bulunamadı")
     return {"status": "success"}
@@ -210,6 +225,9 @@ def get_oturum_kayit(kayit_id: str):
     """Canlı Ölçüm sayfası için: aktif oturum, katılımcısı ve şimdiye kadar sorulan sorular."""
     oturum = _oturum_veya_404(kayit_id, sorularla=True)
     oturum["katilimci"] = vt.katilimci_getir(oturum["katilimci_id"])
+    # Backend yeniden başlatıldıysa görüntü kaydı açık oturuma kaldığı yerden devam eder
+    if oturum["durum"] == "devam":
+        goruntu_istemcisi.kayda_basla(oturum["id"])
     return oturum
 
 
@@ -240,6 +258,43 @@ def soru_cevapla(kayit_id: str, sira: int, cevap: SoruCevap):
     if soru is None:
         raise HTTPException(status_code=404, detail="Soru bulunamadı")
     return {"status": "success", "data": soru}
+
+
+# 5. Görüntü işleme: canlı yüz değerleri, kalibrasyon ve oturumun görüntü analizi
+@app.get("/api/goruntu/durum")
+def goruntu_durumu():
+    """Görüntü sunucusuna bağlı mı, hangi oturuma kaydediyor ve son değerler."""
+    return goruntu_istemcisi.durum()
+
+
+@app.post("/api/goruntu/kalibre")
+def goruntu_kalibre():
+    """Kişinin baz çizgisini yeniden alır (45 sn, kişi kontrol sorularına doğru cevap verir)."""
+    if not goruntu_istemcisi.kalibre_et():
+        raise HTTPException(status_code=503, detail="Görüntü işleme sunucusuna ulaşılamadı")
+    return {"status": "success"}
+
+
+@app.get("/api/oturumlar/{oturum_id}/goruntu")
+def oturum_goruntusu(oturum_id: int):
+    oturum = vt.oturum_getir(oturum_id=oturum_id, sorularla=True)
+    if oturum is None:
+        raise HTTPException(status_code=404, detail="Oturum bulunamadı")
+    if goruntu_istemcisi.kayit_oturum_id == oturum_id:
+        goruntu_istemcisi.bosalt()           # açık oturumda tampondakiler de görünsün
+    return goruntu.oturumu_analiz_et(oturum, vt.goruntu_olcumleri(oturum_id))
+
+
+@app.websocket("/ws/goruntu")
+async def goruntu_websocket(websocket: WebSocket):
+    """Arayüzün Görüntü İşleme sayfası için saniyede bir durum + son değerler."""
+    await websocket.accept()
+    try:
+        while True:
+            await websocket.send_json(goruntu_istemcisi.durum())
+            await asyncio.sleep(1)
+    except (WebSocketDisconnect, RuntimeError):
+        pass
 
 
 # 6. Canlı Veri WebSocket Akışı

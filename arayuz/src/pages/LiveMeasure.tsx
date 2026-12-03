@@ -3,14 +3,16 @@ import { Play, Square, Activity, Droplets, Wind, HeartPulse, UserRound } from 'l
 import { SensorCard } from '../components/SensorCard';
 import { LiveChart } from '../components/LiveChart';
 import { SoruPaneli } from '../components/SoruPaneli';
+import { GoruntuCanliKart } from '../components/GoruntuCanliKart';
 import { BaglantiDurumu, useOlcumStream } from '../services/websocket';
 import { sessionService, Katilimci, OturumDetay } from '../services/api';
 
 interface LiveMeasureProps {
   onDurum?: (durum: BaglantiDurumu) => void;
+  onGoToVision?: () => void;
 }
 
-export const LiveMeasure: React.FC<LiveMeasureProps> = ({ onDurum }) => {
+export const LiveMeasure: React.FC<LiveMeasureProps> = ({ onDurum, onGoToVision }) => {
   const [running, setRunning] = useState(false);
   const [elapsed, setElapsed] = useState(0);
   const [kayitMesaji, setKayitMesaji] = useState('');
@@ -233,6 +235,9 @@ export const LiveMeasure: React.FC<LiveMeasureProps> = ({ onDurum }) => {
           status={kartDurumu}
         />
       </div>
+
+      {/* Görüntü işleme (kamera) */}
+      <GoruntuCanliKart onGoToVision={onGoToVision} />
 
       {/* Soru sorma */}
       <SoruPaneli running={running} elapsed={elapsed} />

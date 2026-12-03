@@ -1,5 +1,5 @@
 import React from 'react';
-import { Activity, Users, FilePlus, PlayCircle, FileText, History, Settings } from 'lucide-react';
+import { Activity, Users, FilePlus, PlayCircle, ScanFace, FileText, History, Settings } from 'lucide-react';
 import type { BaglantiDurumu } from '../services/websocket';
 
 interface SidebarProps {
@@ -21,6 +21,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ activeTab, setActiveTab, durum
     { id: 'katilimcilar', label: 'Katılımcılar', icon: Users },
     { id: 'yeni-oturum', label: 'Yeni Oturum', icon: FilePlus },
     { id: 'canli-olcum', label: 'Canlı Sinyal / Ölçüm', icon: PlayCircle },
+    { id: 'goruntu', label: 'Görüntü İşleme', icon: ScanFace },
     { id: 'oturum-ozeti', label: 'Oturum Özeti', icon: FileText },
     { id: 'oturum-gecmisi', label: 'Oturum Geçmişi', icon: History },
     { id: 'ayarlar', label: 'Ayarlar', icon: Settings },
