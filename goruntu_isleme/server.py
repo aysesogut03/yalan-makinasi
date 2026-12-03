@@ -200,7 +200,10 @@ AYARLAR = (("ayarsız", None, None), ("640x480", (640, 480), None), ("640x480 MJ
 
 def kare_duz_mu(kare) -> bool:
     """Neredeyse tek renk kare (sanal kameranın yeşil/siyah boş görüntüsü)."""
-    return kare is None or float(kare.std()) < 4.0
+    if kare is None:
+        return True
+    kucuk = kare[::8, ::8].reshape(-1, kare.shape[-1] if kare.ndim == 3 else 1)
+    return float(kucuk.std(axis=0).max()) < 4.0     # her renk kanalı kendi içinde neredeyse sabit
 
 
 def kamera_dene(numara: int, arka_uc: int, boyut=None, fourcc=None):
