@@ -174,21 +174,65 @@ def eksikleri_bul(parcalar: list[Parca]) -> list[str]:
     for klasor in sorted(ortamlar):
         if not ortam_python(klasor).exists():
             eksik.append(f"{klasor.name}/.venv yok")
+        elif klasor.name == "goruntu_isleme":
+            surum = python_surumu([str(ortam_python(klasor))])
+            if surum and surum > GORUNTU_PYTHON_EN_YENI:
+                eksik.append(f"goruntu_isleme/.venv Python {surum[0]}.{surum[1]} ile kurulmuş; mediapipe için 3.12 gerekli")
     return eksik
+
+
+KOMUT = "python baslat.py" if WINDOWS else "python3 baslat.py"   # kullanıcıya gösterilen komut
+
+# Görüntü işleme mediapipe 0.10.21'e bağlı; o sürümün Python 3.13+ için paketi yok.
+GORUNTU_PYTHON_EN_YENI = (3, 12)
+
+
+def python_surumu(komut: list[str]) -> tuple[int, int] | None:
+    try:
+        cikti = subprocess.run(komut + ["-c", "import sys; print(sys.version_info[0], sys.version_info[1])"],
+                               capture_output=True, text=True, timeout=20)
+        ana, alt = cikti.stdout.split()
+        return int(ana), int(alt)
+    except (OSError, ValueError, subprocess.TimeoutExpired):
+        return None
+
+
+def goruntu_pythonu() -> list[str] | None:
+    """Görüntü işleme ortamını kuracak Python: bu Python uygunsa o, değilse Windows'ta py -3.12 / 3.11."""
+    if (3, 9) <= sys.version_info[:2] <= GORUNTU_PYTHON_EN_YENI:
+        return [sys.executable]
+    if WINDOWS and shutil.which("py"):
+        for surum in ("3.12", "3.11", "3.10"):
+            if python_surumu(["py", f"-{surum}"]):
+                return ["py", f"-{surum}"]
+    return None
 
 
 def kur(goruntu: bool) -> int:
     klasorler = [KOK / "veri_hatti", KOK / "backend"] + ([KOK / "goruntu_isleme"] if goruntu else [])
     for klasor in klasorler:
         print(f"[kurulum] {klasor.name}: Python ortamı ve paketleri…", flush=True)
+        python = [sys.executable]
+        if klasor.name == "goruntu_isleme":
+            python = goruntu_pythonu()
+            if python is None:
+                print("[kurulum] HATA: görüntü işleme Python 3.9-3.12 ister (mediapipe 0.10.21), bu bilgisayarda "
+                      "bulunamadı. Python 3.12'yi python.org'dan kurun (\"Add to PATH\" gerekmez, py -3.12 ile "
+                      f"bulunur), sonra yeniden: {KOMUT} --kur --goruntu", flush=True)
+                return 1
+            mevcut = python_surumu([str(ortam_python(klasor))]) if ortam_python(klasor).exists() else None
+            if mevcut and mevcut > GORUNTU_PYTHON_EN_YENI:
+                print(f"[kurulum] goruntu_isleme/.venv Python {mevcut[0]}.{mevcut[1]} ile kurulmuş (çok yeni); "
+                      f"{' '.join(python)} ile yeniden kuruluyor…", flush=True)
+                shutil.rmtree(klasor / ".venv")
         if not ortam_python(klasor).exists():
-            subprocess.run([sys.executable, "-m", "venv", str(klasor / ".venv")], check=True)
+            subprocess.run(python + ["-m", "venv", str(klasor / ".venv")], check=True)
         subprocess.run([str(ortam_python(klasor)), "-m", "pip", "install", "-q", "-r", "requirements.txt"],
                        cwd=klasor, check=True)
     print("[kurulum] arayuz: npm paketleri…", flush=True)
     npm_islem = "ci" if (KOK / "arayuz" / "package-lock.json").exists() else "install"
     subprocess.run([npm_komutu(), npm_islem], cwd=KOK / "arayuz", check=True)
-    print("[kurulum] tamam. Çalıştırmak için: python3 baslat.py", flush=True)
+    print(f"[kurulum] tamam. Çalıştırmak için: {KOMUT}" + (" --goruntu" if goruntu else ""), flush=True)
     return 0
 
 
@@ -214,7 +258,7 @@ def main(argv: list[str] | None = None) -> int:
     for isaret in ("SIGTERM", "SIGHUP"):
         if hasattr(signal, isaret):
             signal.signal(getattr(signal, isaret), kapatma_isteginde_durdur)
-    komut_satiri = argparse.ArgumentParser(prog="python3 baslat.py", description="Bütün sistemi tek komutla açar.")
+    komut_satiri = argparse.ArgumentParser(prog=KOMUT, description="Bütün sistemi tek komutla açar.")
     kaynak = komut_satiri.add_mutually_exclusive_group()
     kaynak.add_argument("--wokwi", action="store_true", help="Wokwi simülasyonuna bağlan (4000 kapısı)")
     kaynak.add_argument("--adres", help="gerçek ESP32'nin seri portu (COM3, /dev/cu.usbserial-0001)")
@@ -233,7 +277,7 @@ def main(argv: list[str] | None = None) -> int:
     parcalar, bekle = parcalari_hazirla(argumanlar)
     eksik = eksikleri_bul(parcalar)
     if eksik:
-        print("Kurulum eksik:\n  - " + "\n  - ".join(eksik) + "\nÖnce şunu çalıştırın: python3 baslat.py --kur")
+        print("Kurulum eksik:\n  - " + "\n  - ".join(eksik) + "\nÖnce şunu çalıştırın: " + KOMUT + " --kur" + (" --goruntu" if argumanlar.goruntu else ""))
         return 1
     dolu = [f"{p.kapi} ({p.ad})" for p in parcalar if kapi_acik_mi(p.kapi)]
     if dolu:

@@ -36,11 +36,11 @@ Veri yukarı akar: bu katman, ana README'deki kuralla uyumlu olarak yalnızca ç
 
 ## 3. Kurulum ve çalıştırma
 
-Windows gerekir (kamera için DirectShow, panel yazı tipi için Segoe UI). Python 3.11 ile test edildi.
+Windows gerekir (kamera için DirectShow, panel yazı tipi için Segoe UI). **Python 3.9-3.12 gerekir:** kodun kullandığı `mp.solutions` yalnızca mediapipe 0.10.21 ve öncesinde var, onun da Python 3.13+ paketi yok. Bilgisayardaki Python daha yeniyse Python 3.12'yi de kurun; `python baslat.py --kur --goruntu` onu `py -3.12` ile kendisi bulur.
 
 ```powershell
 cd goruntu_isleme
-python -m venv .venv
+py -3.12 -m venv .venv
 .venv\Scripts\python -m pip install -r requirements.txt
 .venv\Scripts\python server.py --exposure -5 --gamma 2.2      # kapı 8001
 ```
