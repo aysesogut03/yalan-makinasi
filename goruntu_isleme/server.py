@@ -217,8 +217,10 @@ def adres_adaylari(adres: str) -> list[str]:
 
 def adres_ac(adres: str):
     """Telefon/IP kamera akışını açar; her denemenin sonucunu yazar."""
+    # Adres için OpenCV zaten FFmpeg kullanır; ikinci bir arka uç aynı bağlantıyı bir kez daha açıp
+    # tek bağlantı kabul eden uygulamaları (DroidCam) meşgul bırakıyordu.
     for aday in adres_adaylari(adres):
-        for arka_uc, ad in ((cv2.CAP_FFMPEG, "FFmpeg"), (cv2.CAP_ANY, "varsayılan")):
+        for arka_uc, ad in ((cv2.CAP_FFMPEG, "FFmpeg"),):
             cap = cv2.VideoCapture(aday, arka_uc)
             if not cap.isOpened():
                 print(f"  {aday} ({ad}): bağlanılamadı")
@@ -313,14 +315,16 @@ def main():
             if cap is not None:
                 break
             ipucu = ("Telefon uygulaması açık mı, telefon ve bilgisayar aynı Wi-Fi'da mı? DroidCam aynı anda tek "
-                     "bağlantı kabul eder: bilgisayardaki DroidCam programını ve bu adresi açan tarayıcı "
-                     "sekmesini kapatın." if adres_mi else
+                     "bağlantı kabul eder: bilgisayardaki DroidCam programını ve telefon adresini "
+                     "açan tarayıcı sekmelerini (/remote dahil) kapatın." if adres_mi else
                      "Kameraları görmek için: python baslat.py --kameralar (telefon uygulamasının bilgisayar "
                      "programı açık olmalı).")
             hata = f"Kamera açılamadı: {args.camera}. {ipucu}"
-            print(hata + " 5 sn sonra yeniden denenecek.", flush=True)
+            # Telefon adresinde seyrek dene: sık deneme, telefon uygulamasını "meşgul" tutar
+            bekle = 15 if adres_mi else 5
+            print(hata + f" {bekle} sn sonra yeniden denenecek.", flush=True)
             latest = {"status": "kamera_yok", "hata": hata, "kamera": args.camera, "t": time.time()}
-            time.sleep(5)
+            time.sleep(bekle)
         cap.set(cv2.CAP_PROP_FRAME_WIDTH, 640)
         cap.set(cv2.CAP_PROP_FRAME_HEIGHT, 480)
         cap.set(cv2.CAP_PROP_FPS, 30)
