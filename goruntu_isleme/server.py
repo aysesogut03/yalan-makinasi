@@ -7,7 +7,7 @@ Varsayılan kapı 8001 (8000 backend'in). Backend bu sunucuyu okuyup arayüze ak
   GET        http://localhost:8001/video     -> yüz ağı çizilmiş canlı görüntü (MJPEG, kaydedilmez)
   POST       http://localhost:8001/calibrate -> kalibrasyonu yeniden başlat
 Eski prototipten (kullanılmıyor):
-  POST       http://<pc-ip>:8001/sensors    body: {"bpm":78,"gsr":4.2,"resp_rate":15}
+  POST       http://<pc-ip>:8001/sensors    body: {"bpm":78,"gsr":4.2}
 
 Çalıştır: python server.py            (önizleme penceresi: q ile çık, c ile kalibre et)
           python server.py --no-preview
@@ -45,7 +45,7 @@ latest = {"status": "starting"}
 rec = {"on": False, "label": ""}       # kayıt modu durumu
 blind = {"on": False}                   # rehberli kayıtta skor gizlenir (kör test)
 recal = {"req": False}                  # /calibrate isteği; kamera döngüsü kendi iş parçacığında uygular
-sensors = {"t": 0.0, "bpm": None, "gsr": None, "resp_rate": None}
+sensors = {"t": 0.0, "bpm": None, "gsr": None}
 # Arayüzdeki canlı görüntü: kamera döngüsü yalnızca izleyen varken JPEG üretir.
 # Kareler bellekte tek kopya tutulur, diske yazılmaz (kişisel veri).
 video = {"jpg": None, "seq": 0, "izleyen": 0}
@@ -56,16 +56,15 @@ SENSOR_TIMEOUT = 5.0     # sn; bu kadar süre veri gelmezse null yap
 class SensorData(BaseModel):
     bpm: float | None = None
     gsr: float | None = None
-    resp_rate: float | None = None
 
 
 @app.post("/sensors")
 def post_sensors(d: SensorData):
     # NaN/inf kabul edilmez: JSON'a "NaN" olarak yazılıp arayüzde JSON.parse'ı bozardı.
     # (Kontrol burada: pydantic'in allow_inf_nan=False hatası, yanıt gövdesine NaN koymaya çalışıp 500 veriyordu.)
-    if any(v is not None and not math.isfinite(v) for v in (d.bpm, d.gsr, d.resp_rate)):
-        raise HTTPException(status_code=422, detail="bpm, gsr ve resp_rate sonlu sayı olmalı")
-    sensors.update(t=time.time(), bpm=d.bpm, gsr=d.gsr, resp_rate=d.resp_rate)
+    if any(v is not None and not math.isfinite(v) for v in (d.bpm, d.gsr)):
+        raise HTTPException(status_code=422, detail="bpm ve gsr sonlu sayı olmalı")
+    sensors.update(t=time.time(), bpm=d.bpm, gsr=d.gsr)
     return {"ok": True}
 
 
@@ -124,7 +123,7 @@ async def ws(sock: WebSocket):
 def build_message(snap):
     fresh = time.time() - sensors["t"] < SENSOR_TIMEOUT
     snap["sensors"] = {k: (sensors[k] if fresh else None)
-                       for k in ("bpm", "gsr", "resp_rate")}
+                       for k in ("bpm", "gsr")}
     # Füzyon arkadaşlarla birlikte yapılacak; şimdilik sadece görüntü skoru.
     snap["stress_score"] = snap["vision_score"]
     snap["tur"] = "goruntu"      # ekibin canlı akış kuralı: her mesajda "tur" alanı (olcum, atim, ...)

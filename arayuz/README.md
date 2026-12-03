@@ -9,7 +9,7 @@ Bu belge, **Yalan Makinesi (Biyosinyal Analiz Sistemi)** projesinin **7. Katman�
 Arayüz katmanı, sistemin operatör tarafından yönetildiği ve canlı biyosinyal ölçümlerinin anlık olarak izlendiği React + TypeScript + Vite tabanlı web paneller topluluğudur.
 
 ### Temel Sorumluluklar:
-* **Canlı Biyosinyal İzleme:** GSR (cilt iletkenliği), Nabız (BPM) ve Solunum frekanslarını `uPlot` zaman çizgisi grafiğiyle 50 Hz/1 Hz periyotlarında canlı görselleştirme.
+* **Canlı Biyosinyal İzleme:** GSR (cilt iletkenliği) ve Nabız (BPM) değerlerini `uPlot` zaman çizgisi grafiğiyle 50 Hz/1 Hz periyotlarında canlı görselleştirme.
 * **Test ve Oturum Yönetimi:** Katılımcı kayıtları, kalibrasyon süreçleri ve kart testi/soru akışlarının operatör tarafından yönlendirilmesi.
 * **Veri Hattı Entegrasyonu:** C Grubu'nun sunduğu `sozlesme/` kurallarına uygun WebSocket sunucularına (`ws://localhost:8765` / `ws://localhost:8000`) baglanarak ölçüm ve atım kayıtlarını tüketme.
 
@@ -35,7 +35,7 @@ yalan-makinasi-main/
 │   │   │   ├── NewSession.tsx      # Yeni Oturum hazırlığı ve soru ekleme ekranı
 │   │   │   └── Participants.tsx   # Katılımcı kayıt ve yönetimi
 │   │   ├── services/
-│   │   │   ├── sinyalisleme.ts     # Nabız/Solunum tahmin ve sinyal algoritmaları
+│   │   │   ├── sinyalisleme.ts     # Nabız tahmini ve sinyal algoritmaları
 │   │   │   └── websocket.ts        # C Grubu Veri Hattı WebSocket istemcisi
 │   │   ├── App.tsx                 # Ana sayfa düzeni ve sekme yönetimi
 │   │   ├── index.css               # Tailwind CSS & uPlot stil tanımları
@@ -86,9 +86,8 @@ Arayüz katmanı, **SOLID** ilkelerine ve katman sözleşmesine sıkı sıkıya 
 ```typescript
 export interface OlcumData {
   timestamp: number;    // Unix zaman damgası (time.time())
-  heartRate: number;    // Nabız (BPM)
+  heartRate: number | null; // Nabız (BPM); parmak sensörde değilse null
   gsr: number;          // Deri İletkenliği (mV)
-  respiration: number;  // Solunum hızı (nefes/dk)
   temperature?: number; // Cilt Sıcaklığı (°C)
   movement?: number;    // Kıpırdama / İvme (g)
 }

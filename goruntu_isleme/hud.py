@@ -83,8 +83,7 @@ def _rows(snap):
                      v["touch_count"] / 3, None))
     rows.append(("metric", "Baş hareketi", HEAD_TR.get(v["head_gesture"], dash), None, None))
     rows.append(("section", "SENSÖRLER (ESP32)"))
-    fmt = [("Nabız", "bpm", " bpm", "{:.0f}"), ("Terleme (GSR)", "gsr", "", "{:.1f}"),
-           ("Nefes", "resp_rate", " /dk", "{:.0f}")]
+    fmt = [("Nabız", "bpm", " bpm", "{:.0f}"), ("Terleme (GSR)", "gsr", "", "{:.1f}")]
     for label, key, unit, f in fmt:
         val = s.get(key)
         rows.append(("metric", label, f.format(val) + unit if val is not None else dash,

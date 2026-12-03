@@ -10,7 +10,6 @@ interface LiveChartProps {
 const COLORS = {
   hr: '#FB7C45',
   gsr: '#4F8CFF',
-  resp: '#2DD4A7',
 };
 
 const gradientFill = (color: string) => (u: uPlot) => {
@@ -59,7 +58,6 @@ export const LiveChart: React.FC<LiveChartProps> = ({ dataStream }) => {
         x: { time: false },
         hr: { auto: true },
         gsr: { auto: true },
-        resp: { auto: true },
       },
       axes: [
         { ...axisBase, scale: 'x', size: 36 },
@@ -70,11 +68,10 @@ export const LiveChart: React.FC<LiveChartProps> = ({ dataStream }) => {
         { label: 'Süre (sn)' },
         lineSeries('Nabız BPM', COLORS.hr, 'hr'),
         lineSeries('GSR mV', COLORS.gsr, 'gsr'),
-        lineSeries('Solunum nefes/dk', COLORS.resp, 'resp'),
       ],
     };
 
-    uplotInstance.current = new uPlot(opts, [[], [], [], []], chartRef.current);
+    uplotInstance.current = new uPlot(opts, [[], [], []], chartRef.current);
 
     const ro = new ResizeObserver(() => {
       if (chartRef.current && uplotInstance.current) {
@@ -98,9 +95,8 @@ export const LiveChart: React.FC<LiveChartProps> = ({ dataStream }) => {
     const xVals = dataStream.map((_, i) => i);
     const hrVals = dataStream.map((d) => d.heartRate);
     const gsrVals = dataStream.map((d) => d.gsr);
-    const respVals = dataStream.map((d) => d.respiration);
 
-    uplotInstance.current.setData([xVals, hrVals, gsrVals, respVals]);
+    uplotInstance.current.setData([xVals, hrVals, gsrVals]);
   }, [dataStream]);
 
   const last = dataStream[dataStream.length - 1];
@@ -110,7 +106,6 @@ export const LiveChart: React.FC<LiveChartProps> = ({ dataStream }) => {
   const chips = [
     { label: 'Nabız', unit: 'BPM', value: fmt(last?.heartRate), color: COLORS.hr },
     { label: 'GSR', unit: 'mV', value: fmt(last?.gsr), color: COLORS.gsr },
-    { label: 'Solunum', unit: 'nefes/dk', value: fmt(last?.respiration), color: COLORS.resp },
   ];
 
   const live = dataStream.length > 0;

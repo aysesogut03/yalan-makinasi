@@ -5,9 +5,10 @@ from collections import deque
 from pathlib import Path
 
 KAYIT_DIZINI = Path(__file__).resolve().parent.parent / "veri_hatti" / "kayitlar"
-PENCERE_SN = 40
-MIN_SURE_SN = 15
 BAYAT_SN = 3
+NABIZ_PENCERE_SN = 10
+NABIZ_TUTMA_SN = 6     # son geçerli nabız bu kadar süre ekranda tutulur
+NABIZ_YUMUSATMA = 0.3  # üstel ortalama katsayısı (küçük = daha sakin)
 MIN_KAYIT_BAYT = 100000
 
 
@@ -64,61 +65,20 @@ def _atim_araliklari(zamanlar):
 
 
 def nabiz_tahmini(atimlar, simdi):
-    son = atimlar[-8:]
-    if len(son) < 3 or simdi - son[-1] > 3:
+    """Son ~10 sn'deki atımlardan nabız. Aralıklar 0.33-1.5 sn (40-180 bpm) olmalı;
+    medyandan %30'dan fazla sapan aralıklar (kaçan ya da çift sayılan atım) atılır."""
+    son = [t for t in atimlar if simdi - t <= NABIZ_PENCERE_SN]
+    if len(son) < 3:
         return None
-    aralik = _atim_araliklari(son)
+    aralik = [b - a for a, b in zip(son, son[1:]) if 0.33 <= b - a <= 1.5]
     if len(aralik) < 2:
         return None
-    return round(60 / (sum(aralik) / len(aralik)))
-
-
-def _hareketli_ortalama(x, pencere):
-    yari = max(1, pencere // 2)
-    toplam = [0.0]
-    for v in x:
-        toplam.append(toplam[-1] + v)
-    n = len(x)
-    cikis = []
-    for i in range(n):
-        a = max(0, i - yari)
-        b = min(n, i + yari + 1)
-        cikis.append((toplam[b] - toplam[a]) / (b - a))
-    return cikis
-
-
-def solunum_tahmini(ornekler):
-    n = len(ornekler)
-    if n < 50:
+    med = sorted(aralik)[len(aralik) // 2]
+    temiz = [x for x in aralik if abs(x - med) <= 0.3 * med]
+    if len(temiz) < 2:
         return None
-    sure = ornekler[-1][0] - ornekler[0][0]
-    if sure < MIN_SURE_SN:
-        return None
-    fs = (n - 1) / sure
-    ham = [v for _, v in ornekler]
-    yumusak = _hareketli_ortalama(ham, round(fs * 0.6))
-    egilim = _hareketli_ortalama(ham, round(fs * 10))
-    s = [y - e for y, e in zip(yumusak, egilim)]
-    ort = sum(s) / n
-    sd = (sum((v - ort) ** 2 for v in s) / n) ** 0.5
-    if sd < 1e-6:
-        return None
-    esik = sd * 0.3
-    kesisimler = []
-    altta = s[0] < -esik
-    for i in range(1, n):
-        if s[i] < -esik:
-            altta = True
-        elif altta and s[i] > esik:
-            t = ornekler[i][0]
-            if not kesisimler or t - kesisimler[-1] > 1.5:
-                kesisimler.append(t)
-            altta = False
-    if len(kesisimler) < 3:
-        return None
-    aralik = (kesisimler[-1] - kesisimler[0]) / (len(kesisimler) - 1)
-    dakika = 60 / aralik
-    return round(dakika) if 4 <= dakika <= 40 else None
+    temiz.sort()
+    return 60 / temiz[len(temiz) // 2]
 
 
 def oturum_ozeti(klasor):
@@ -175,8 +135,9 @@ class CanliOkuyucu:
         self._bek_olcum = deque()
         self._bek_atim = deque()
         self._sanal_t = None
-        self._az = deque()
-        self._atimlar = deque(maxlen=20)
+        self._atimlar = deque(maxlen=40)
+        self._nabiz = None
+        self._nabiz_t = None
         self._son_gsr = None
         self._son_t = 0.0
         self._son_gelis = 0.0
@@ -193,14 +154,10 @@ class CanliOkuyucu:
 
     def _isle(self, olcum, atim):
         for r in olcum:
-            t, gsr, az = sayi(r.get("t")), sayi(r.get("gsr_mv")), sayi(r.get("az_g"))
+            t, gsr = sayi(r.get("t")), sayi(r.get("gsr_mv"))
             if t is None or gsr is None:
                 continue
             self._son_t, self._son_gsr, self._son_gelis = t, gsr, time.monotonic()
-            if az is not None:
-                self._az.append((t, az))
-        while self._az and self._son_t - self._az[0][0] > PENCERE_SN:
-            self._az.popleft()
         for r in atim:
             t = sayi(r.get("t"))
             if t is not None:
@@ -222,19 +179,32 @@ class CanliOkuyucu:
             atim = self._al(self._bek_atim)
         self._isle(olcum, atim)
 
+    def _guncel_nabiz(self):
+        """Nabız her ölçümde yeniden hesaplanmaz, yumuşatılır ve son geçerli değer kısa bir
+        süre tutulur; böylece ekranda gelip gitmez. Parmak sensörden çekilince atım gelmez ve
+        NABIZ_TUTMA_SN sonra None döner (arayüz "--" gösterir), uydurma değer gösterilmez."""
+        yeni = nabiz_tahmini(list(self._atimlar), self._son_t)
+        if yeni is not None:
+            if self._nabiz is None or abs(yeni - self._nabiz) > 40:
+                self._nabiz = yeni
+            else:
+                self._nabiz += NABIZ_YUMUSATMA * (yeni - self._nabiz)
+            self._nabiz_t = self._son_t
+        son_atim = self._atimlar[-1] if self._atimlar else None
+        if self._nabiz is None or son_atim is None or self._son_t - son_atim > NABIZ_TUTMA_SN:
+            self._nabiz = None
+            return None
+        return round(self._nabiz)
+
     def nokta(self):
         if self._son_gsr is None or time.monotonic() - self._son_gelis > BAYAT_SN:
             return None
-        # GSR varsa nokta her zaman gönderilir. Nabız (parmak sensörde değilse) ya da
-        # solunum (devrede solunum sensörü yoksa) hesaplanamıyorsa o alan None olur;
-        # arayüz onu "--" olarak gösterir. Eskiden ikisinden biri yoksa hiçbir şey
-        # gönderilmiyordu ve GSR de ekrana gelmiyordu.
-        nabiz = nabiz_tahmini(list(self._atimlar), self._son_t)
-        solunum = solunum_tahmini(list(self._az))
+        # GSR varsa nokta her zaman gönderilir; nabız hesaplanamıyorsa (parmak sensörde
+        # değilse) None olur ve arayüz onu "--" olarak gösterir.
+        nabiz = self._guncel_nabiz()
         return {
             "timestamp": round(self._son_t * 1000),
             "heartRate": nabiz,
             "ppg": nabiz,
             "gsr": round(self._son_gsr, 1),
-            "respiration": solunum,
         }

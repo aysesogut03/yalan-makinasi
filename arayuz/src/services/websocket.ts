@@ -4,7 +4,6 @@ export interface OlcumData {
   timestamp: number;
   heartRate: number | null;   // Parmak nabız sensöründe değilse null
   gsr: number;
-  respiration: number | null; // Solunum sensörü yoksa null
 }
 
 export type BaglantiDurumu = 'baglaniyor' | 'bagli' | 'kapali';
@@ -39,7 +38,6 @@ export function useOlcumStream(active: boolean = true) {
             timestamp: m.timestamp,
             heartRate: sayiYaDaNull(m.heartRate),
             gsr: m.gsr,
-            respiration: sayiYaDaNull(m.respiration),
           };
           setData((prev) => [...prev.slice(-(MAX_NOKTA - 1)), nokta]);
         } catch {

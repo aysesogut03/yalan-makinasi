@@ -80,7 +80,6 @@ const IconCheck = () => (
 
 const HR = [68, 69, 71, 70, 72, 70, 69, 71, 73, 70, 69, 70];
 const GSR = [1.42, 1.44, 1.43, 1.47, 1.49, 1.48, 1.5, 1.49, 1.51, 1.49, 1.5, 1.495];
-const RESP = [14, 15, 14, 13, 14, 15, 14, 14, 13, 14, 14, 14];
 
 export const Dashboard: React.FC<DashboardProps> = ({ onGoToMeasure, onGoToNewSession }) => {
   const [katilimciSayisi, setKatilimciSayisi] = useState<number>(0);
@@ -130,7 +129,6 @@ export const Dashboard: React.FC<DashboardProps> = ({ onGoToMeasure, onGoToNewSe
   const sensors = [
     { name: 'Nabız', value: '70', unit: 'BPM', color: '#FB7C45', data: HR },
     { name: 'GSR', value: '1.495', unit: 'mV', color: '#4F8CFF', data: GSR },
-    { name: 'Solunum', value: '14', unit: 'nefes/dk', color: '#2DD4A7', data: RESP },
   ];
 
   return (
@@ -242,7 +240,7 @@ export const Dashboard: React.FC<DashboardProps> = ({ onGoToMeasure, onGoToNewSe
           </span>
         </div>
 
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           {sensors.map((s) => (
             <div
               key={s.name}

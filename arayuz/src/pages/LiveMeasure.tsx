@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Play, Square, Activity, Droplets, Wind, HeartPulse, UserRound } from 'lucide-react';
+import { Play, Square, Activity, Droplets, HeartPulse, UserRound } from 'lucide-react';
 import { SensorCard } from '../components/SensorCard';
 import { LiveChart } from '../components/LiveChart';
 import { SoruPaneli } from '../components/SoruPaneli';
@@ -38,7 +38,6 @@ export const LiveMeasure: React.FC<LiveMeasureProps> = ({ onDurum, onGoToVision 
       timestamp: d?.timestamp || Date.now(),
       heartRate: typeof d?.heartRate === 'number' ? d.heartRate : null,
       gsr: Number(d?.gsr ?? 0),
-      respiration: typeof d?.respiration === 'number' ? d.respiration : null,
     }));
   }, [rawStream]);
 
@@ -79,7 +78,6 @@ export const LiveMeasure: React.FC<LiveMeasureProps> = ({ onDurum, onGoToVision 
     return {
       Nabız: calc(sayilar(dataStream.map((d) => d.heartRate))),
       GSR: calc(dataStream.map((d) => d.gsr)),
-      Solunum: calc(sayilar(dataStream.map((d) => d.respiration))),
     };
   }, [dataStream]);
 
@@ -206,7 +204,7 @@ export const LiveMeasure: React.FC<LiveMeasureProps> = ({ onDurum, onGoToVision 
       )}
 
       {/* Sensör kartları */}
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <SensorCard
           label="Nabız"
           value={last?.heartRate != null ? last.heartRate.toFixed(0) : undefined}
@@ -223,15 +221,6 @@ export const LiveMeasure: React.FC<LiveMeasureProps> = ({ onDurum, onGoToVision 
           color="#4F8CFF"
           history={series((d) => d.gsr)}
           icon={<Droplets size={18} />}
-          status={kartDurumu}
-        />
-        <SensorCard
-          label="Solunum"
-          value={last?.respiration != null ? last.respiration.toFixed(0) : undefined}
-          unit="nefes/dk"
-          color="#2DD4A7"
-          history={series((d) => d.respiration)}
-          icon={<Wind size={18} />}
           status={kartDurumu}
         />
       </div>

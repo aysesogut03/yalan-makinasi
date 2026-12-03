@@ -33,7 +33,7 @@ Bu belge yazılımın hangi katmanlardan oluştuğunu, her katmanı kimin yaptı
 | 1 | ESP32 ve sensörler | Elektrik + veri hattı | Sensörleri okur, ölçümleri satır satır bilgisayara gönderir |
 | 2 | Veri hattı | C | ESP32 satırlarını, diğer katmanların kullanacağı zaman damgalı kayıtlara çevirir |
 | 3 | Görüntü işleme | C | Kameradan göz kırpma, bakış, baş hareketi ve mimik değerlerini çıkarır |
-| 4 | Sinyal işleme | A | Ham kayıtlardan terleme tepkisi, nabız, nefes hızı, nefes tutma ve kıpırdama hesaplar |
+| 4 | Sinyal işleme | A | Ham kayıtlardan terleme tepkisi ve nabız hesaplar (solunum ölçülmez) |
 | 5 | Test akışı ve puanlama | B | Kalibrasyonu ve kart testini yürütür, tepkileri karşılaştırır, tahmini üretir |
 | 6 | Veri tabanı | B | Her testi kaydeder, önceki testleri geri verir |
 | 7 | Arayüz | A | Canlı grafikler, test yönetimi, "soru soruldu" işareti, sonuç ekranı |
@@ -45,7 +45,7 @@ Bu belge yazılımın hangi katmanlardan oluştuğunu, her katmanı kimin yaptı
 Testi yöneten ve "kişi hangi kartı seçti" kararını veren katmandır; projenin beyni. Üç işi vardır:
 
 1. **Testi yönetir.** Başta kişinin sakin haldeki normal değerlerini kaydeder (kalibrasyon). Sonra kart testini yürütür: kartları karışık sırayla sorar, her birini en az 3 kez tekrarlar, sorular arasında 20–25 saniye bekler (Proje Planı, 5. bölüm).
-2. **Puanlar.** Her sorudan sonraki birkaç saniyede değerlerin kişinin normalinden ne kadar saptığını hesaplar ve sinyalleri (terleme, nabız, nefes, göz kırpma) tek bir puanda birleştirir.
+2. **Puanlar.** Her sorudan sonraki birkaç saniyede değerlerin kişinin normalinden ne kadar saptığını hesaplar ve sinyalleri (terleme, nabız, görüntü işleme) tek bir puanda birleştirir.
 3. **Sonucu üretir.** Her kartın tekrarlarının ortalamasını alır ve en yüksek puanlı kartı tahmin olarak verir. Kişinin gerçekte seçtiği kart da kaydedilir; böylece cihazın isabet oranı ölçülür.
 
 Ham sinyalle uğraşmaz: tepkiyi hesaplamak sinyal işlemenin işidir, puanlama yalnızca karşılaştırır ve karar verir. Sorudan sonraki birkaç saniyeye doğru bakabilmesi için soru anı ile ölçümlerin aynı saatte olması gerekir (4. bölüm, ortak saat). Kimden ne aldığı ve kime ne verdiği 3. bölümde.

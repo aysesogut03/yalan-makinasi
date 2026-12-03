@@ -1,27 +1,48 @@
 // Canlı Ölçüm'de sırayla sorulacak hazır sorular. Yeni Oturum sayfası bu listeyi gösterir ve
 // değiştirilebilir; Katılımcılar sayfasındaki "Ölç" butonu doğrudan bu varsayılanlarla başlar.
+// Sorular evet/hayır ile cevaplanır. Üç tür vardır (backend/analiz.py, kontrol sorusu tekniği):
+//   nötr    cevabı belli, stres yaratmayan soru: kişinin normal tepkisini ve gürültüyü ölçer
+//   kontrol herkesi biraz geren genel soru: asıl sorularla karşılaştırma ölçütü
+//   asıl    test edilen soru
 import { PlanliSoru, sessionService, soruPlaniAnahtari } from './api';
 
-// Cevabı belli, stres yaratmayan sorular: kalibrasyon ve gürültü ölçümü için (nötr)
-export const BILINEN_SORULAR = [
-  'Adın ekranda yazan ad mı?',
-  'Bugün bu oturuma katılmayı kabul ediyor musun?',
-  'Şu anda burada mısın?',
-  'Bu bir test oturumu mu?',
+export const NOTR_SORULAR = [
+  'Şu anda bir sandalyede oturuyor musun?',
+  'Bu deneye kendi isteğinle mi katıldın?',
+  'Türkçe konuşabiliyor musun?',
+  'Bulunduğumuz odanın ışıkları açık mı?',
 ];
 
-// Merak edilen (test edilen) sorular (asıl)
-export const MERAK_EDILEN_SORULAR = [
-  'Bu deney ortamında kendini rahat hissediyor musun?',
-  'Şu anda bir soru daha yanıtlamak ister misin?',
+export const KONTROL_SORULAR = [
+  'Hayatında hiç yalan söyledin mi?',
+  'Hiç sana ait olmayan bir şeyi izinsiz aldın mı?',
 ];
 
-export const planOlustur = (bilinen: string[], merak: string[]): PlanliSoru[] => [
-  ...bilinen.map((metin) => ({ metin, tur: 'notr' as const })),
-  ...merak.map((metin) => ({ metin, tur: 'asil' as const })),
+export const ASIL_SORULAR = [
+  'Bu oturumda bizden bir şey saklıyor musun?',
+  'Buraya gelmeden önce bu soruları biliyor muydun?',
 ];
 
-export const VARSAYILAN_PLAN = planOlustur(BILINEN_SORULAR, MERAK_EDILEN_SORULAR);
+/**
+ * Soruları karışık sıraya dizer: önce iki nötr soru (ısınma), sonra her turda bir kontrol,
+ * bir asıl ve araya bir nötr soru. Böylece her asıl soru, hemen önceki kontrol sorusuyla
+ * karşılaştırılabilir ve tepkiler birbirine karışmaz. Artan sorular sona eklenir.
+ */
+export const planOlustur = (notr: string[], kontrol: string[], asil: string[]): PlanliSoru[] => {
+  const plan: PlanliSoru[] = notr.slice(0, 2).map((metin) => ({ metin, tur: 'notr' }));
+  const kalanNotr = notr.slice(2);
+  const tur = Math.max(kontrol.length, asil.length);
+  for (let i = 0; i < tur; i++) {
+    if (kontrol[i]) plan.push({ metin: kontrol[i], tur: 'kontrol' });
+    if (asil[i]) plan.push({ metin: asil[i], tur: 'asil' });
+    const n = kalanNotr.shift();
+    if (n) plan.push({ metin: n, tur: 'notr' });
+  }
+  kalanNotr.forEach((metin) => plan.push({ metin, tur: 'notr' }));
+  return plan;
+};
+
+export const VARSAYILAN_PLAN = planOlustur(NOTR_SORULAR, KONTROL_SORULAR, ASIL_SORULAR);
 
 /** Katılımcı için oturum açar, soru planını kaydeder ve Canlı Ölçüm için aktif oturumu ayarlar. */
 export async function olcumOturumuAc(katilimciId: number, plan: PlanliSoru[] = VARSAYILAN_PLAN, notlar?: string) {

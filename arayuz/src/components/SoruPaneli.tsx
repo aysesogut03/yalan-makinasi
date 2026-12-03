@@ -1,14 +1,14 @@
 import React, { useEffect, useState } from 'react';
-import { MessageCircleQuestion, Send, SkipForward, Timer, CheckCircle2, Plus } from 'lucide-react';
+import { MessageCircleQuestion, Send, SkipForward, Timer, CheckCircle2, Plus, Pencil, Trash2, Check } from 'lucide-react';
 import { sessionService, PlanliSoru, Soru, SoruTuru, soruPlaniAnahtari } from '../services/api';
 import { VARSAYILAN_PLAN } from '../services/soruPlani';
 
-// Soru sorma paneli. Yeni Oturum'da hazırlanan sorular (önce 4 bilinen cevaplı soru, sonra
-// merak edilen sorular) sırayla gelir; yazmak gerekmez. İlk soru 60 sn'lik kalibrasyondan,
-// sonrakiler bir önceki sorudan 15 sn sonra açılır. "Soruyu sor"a basıldığı an bilgisayar
-// saatiyle kaydedilir; bu zaman veri hattının CSV'lerindeki "t" ile aynı saattir, böylece
-// her sorudan sonraki GSR ve nabız tepkisi bulunabilir. Listede olmayan bir soru da yazılarak
-// sorulabilir.
+// Soru sorma paneli. Yeni Oturum'da hazırlanan sorular (nötr, kontrol ve asıl, karışık sırada)
+// sırayla gelir; yazmak gerekmez. İlk soru 60 sn'lik kalibrasyondan, sonrakiler bir önceki
+// sorudan 15 sn sonra açılır. "Soruyu sor"a basıldığı an bilgisayar saatiyle kaydedilir; bu zaman
+// veri hattının CSV'lerindeki "t" ile aynı saattir, böylece her sorudan sonraki GSR ve nabız
+// tepkisi bulunabilir. Ölçüm sırasında sıradaki sorular düzenlenebilir, silinebilir ve yeni soru
+// eklenebilir. Hazır sorular bitince oturum durmaz: operatör Durdur'a basana kadar soru sorulabilir.
 
 interface SoruPaneliProps {
   running: boolean;
@@ -70,7 +70,8 @@ export const SoruPaneli: React.FC<SoruPaneliProps> = ({ running, elapsed }) => {
   const [sorular, setSorular] = useState<Soru[]>([]);
   const [ekMetin, setEkMetin] = useState('');
   const [ekTur, setEkTur] = useState<SoruTuru>('kontrol');
-  const [ekAcik, setEkAcik] = useState(false);
+  const [duzenlenen, setDuzenlenen] = useState<number | null>(null);
+  const [duzenMetin, setDuzenMetin] = useState('');
   const [hata, setHata] = useState('');
   const [gonderiliyor, setGonderiliyor] = useState(false);
 
@@ -81,7 +82,16 @@ export const SoruPaneli: React.FC<SoruPaneliProps> = ({ running, elapsed }) => {
     setPlan(planiOku(kayitId));
     setSiradaki(0);
     setSorular([]);
+    setDuzenlenen(null);
   }, [kayitId]);
+
+  // Plan değişiklikleri sayfa yenilense de kaybolmasın
+  const planiDegistir = (f: (p: PlanliSoru[]) => PlanliSoru[]) =>
+    setPlan((p) => {
+      const yeni = f(p);
+      if (kayitId) sessionStorage.setItem(soruPlaniAnahtari(kayitId), JSON.stringify(yeni));
+      return yeni;
+    });
 
   const kapali = !running || !kayitId;
 
@@ -114,17 +124,44 @@ export const SoruPaneli: React.FC<SoruPaneliProps> = ({ running, elapsed }) => {
 
   const planliSoruyuSor = async () => {
     if (!mevcut || !hazir) return;
-    if (await kaydet(mevcut.metin, mevcut.tur)) setSiradaki((i) => i + 1);
+    if (await kaydet(mevcut.metin, mevcut.tur)) {
+      setSiradaki((i) => i + 1);
+      setDuzenlenen(null);
+    }
   };
 
+  // Yeni soru: "Şimdi sor" hemen sorar (bekleme bittiyse), "Listeye ekle" sıranın sonuna koyar
   const ekSoruSor = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!ekMetin.trim() || !hazir) return;
     if (await kaydet(ekMetin.trim(), ekTur)) setEkMetin('');
   };
 
-  const mevcutTurunuDegistir = (tur: SoruTuru) =>
-    setPlan((p) => p.map((q, i) => (i === siradaki ? { ...q, tur } : q)));
+  const listeyeEkle = () => {
+    const metin = ekMetin.trim();
+    if (!metin) return;
+    planiDegistir((p) => [...p, { metin, tur: ekTur }]);
+    setEkMetin('');
+  };
+
+  const turuDegistir = (i: number, tur: SoruTuru) =>
+    planiDegistir((p) => p.map((q, j) => (j === i ? { ...q, tur } : q)));
+
+  const sil = (i: number) => {
+    planiDegistir((p) => p.filter((_, j) => j !== i));
+    setDuzenlenen(null);
+  };
+
+  const duzenlemeyeBasla = (i: number) => {
+    setDuzenlenen(i);
+    setDuzenMetin(plan[i].metin);
+  };
+
+  const duzenlemeyiBitir = () => {
+    const metin = duzenMetin.trim();
+    if (duzenlenen != null && metin) planiDegistir((p) => p.map((q, j) => (j === duzenlenen ? { ...q, metin } : q)));
+    setDuzenlenen(null);
+  };
 
   const cevapla = async (sira: number, cevap: 'evet' | 'hayir') => {
     if (!kayitId) return;
@@ -155,7 +192,7 @@ export const SoruPaneli: React.FC<SoruPaneliProps> = ({ running, elapsed }) => {
         <MessageCircleQuestion size={16} className="text-brand-orange" />
         <h3 className="text-base font-bold text-brand-navy">Sorular</h3>
         <span className="ml-auto text-xs font-semibold text-gray-400">
-          {Math.min(siradaki, plan.length)}/{plan.length} hazır soru · toplam {sorular.length} soru soruldu
+          {Math.min(siradaki, plan.length)}/{plan.length} hazır soru · {sorular.length} soru soruldu
         </span>
       </div>
 
@@ -166,9 +203,24 @@ export const SoruPaneli: React.FC<SoruPaneliProps> = ({ running, elapsed }) => {
             <span className="text-[11px] font-bold uppercase tracking-wider text-gray-400">
               Sıradaki soru · {siradaki + 1}/{plan.length}
             </span>
-            <span className="ml-auto"><TurSecici deger={mevcut.tur} degistir={mevcutTurunuDegistir} kapali={gonderiliyor} /></span>
+            <span className="ml-auto"><TurSecici deger={mevcut.tur} degistir={(t) => turuDegistir(siradaki, t)} kapali={gonderiliyor} /></span>
           </div>
-          <p className={`text-xl font-bold leading-snug ${hazir ? 'text-brand-navy' : 'text-gray-400'}`}>{mevcut.metin}</p>
+          {duzenlenen === siradaki ? (
+            <div className="flex gap-2">
+              <input
+                autoFocus
+                value={duzenMetin}
+                onChange={(e) => setDuzenMetin(e.target.value)}
+                onKeyDown={(e) => e.key === 'Enter' && duzenlemeyiBitir()}
+                className="min-w-0 flex-1 rounded-xl border border-gray-200 px-4 py-2.5 text-base font-bold text-brand-navy outline-none focus:border-brand-orange"
+              />
+              <button type="button" onClick={duzenlemeyiBitir} title="Kaydet" className="rounded-xl bg-brand-navy px-3 text-white cursor-pointer">
+                <Check size={16} />
+              </button>
+            </div>
+          ) : (
+            <p className={`text-xl font-bold leading-snug ${hazir ? 'text-brand-navy' : 'text-gray-400'}`}>{mevcut.metin}</p>
+          )}
 
           {!hazir && (
             <div className="mt-4">
@@ -200,6 +252,16 @@ export const SoruPaneli: React.FC<SoruPaneliProps> = ({ running, elapsed }) => {
             >
               <SkipForward size={14} /> Atla
             </button>
+            {duzenlenen !== siradaki && (
+              <button
+                type="button"
+                onClick={() => duzenlemeyeBasla(siradaki)}
+                disabled={gonderiliyor}
+                className="flex items-center gap-1.5 rounded-xl px-3 py-2.5 text-xs font-bold text-gray-500 hover:bg-gray-100 cursor-pointer"
+              >
+                <Pencil size={13} /> Düzenle
+              </button>
+            )}
             {hazir && (
               <span className="text-[11px] text-gray-500">Soruyu sesli okumaya başlarken basın.</span>
             )}
@@ -207,53 +269,96 @@ export const SoruPaneli: React.FC<SoruPaneliProps> = ({ running, elapsed }) => {
         </div>
       ) : (
         <div className="flex items-center gap-2 rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-semibold text-emerald-700">
-          <CheckCircle2 size={16} /> Hazırlanan sorular bitti.
-          {running && ' Son sorunun tepkisi için 15 sn bekleyip Durdur\'a basın.'}
+          <CheckCircle2 size={16} className="shrink-0" />
+          <span>
+            Hazırlanan sorular bitti. Aşağıdan yeni soru sorabilir ya da listeye ekleyebilirsiniz.
+            {running && ' Bitirmek için son sorudan 15 sn sonra Durdur\'a basın.'}
+          </span>
         </div>
       )}
 
-      {/* Sonraki sorular */}
+      {/* Sonraki sorular: düzenlenebilir, türü değiştirilebilir, silinebilir */}
       {plan.length > siradaki + 1 && (
         <ol className="mt-3 space-y-1">
-          {plan.slice(siradaki + 1).map((q, i) => (
-            <li key={`${siradaki + 1 + i}-${q.metin}`} className="flex items-center gap-2 text-xs text-gray-400">
-              <span className="w-5 font-mono">{siradaki + 2 + i}.</span>
-              <span className={`rounded px-1.5 py-0.5 text-[9px] font-bold uppercase ${TUR_RENGI[q.tur]}`}>{etiket(q.tur)}</span>
-              <span className="truncate">{q.metin}</span>
-            </li>
-          ))}
+          {plan.slice(siradaki + 1).map((q, k) => {
+            const i = siradaki + 1 + k;
+            return (
+              <li key={`${i}-${q.metin}`} className="group flex items-center gap-2 text-xs text-gray-500">
+                <span className="w-5 font-mono text-gray-400">{i + 1}.</span>
+                <button
+                  type="button"
+                  title="Türü değiştir"
+                  onClick={() => turuDegistir(i, q.tur === 'notr' ? 'kontrol' : q.tur === 'kontrol' ? 'asil' : 'notr')}
+                  className={`rounded px-1.5 py-0.5 text-[9px] font-bold uppercase cursor-pointer ${TUR_RENGI[q.tur]}`}
+                >
+                  {etiket(q.tur)}
+                </button>
+                {duzenlenen === i ? (
+                  <>
+                    <input
+                      autoFocus
+                      value={duzenMetin}
+                      onChange={(e) => setDuzenMetin(e.target.value)}
+                      onKeyDown={(e) => e.key === 'Enter' && duzenlemeyiBitir()}
+                      className="min-w-0 flex-1 rounded-lg border border-gray-200 px-2 py-1 text-xs text-brand-navy outline-none focus:border-brand-orange"
+                    />
+                    <button type="button" onClick={duzenlemeyiBitir} title="Kaydet" className="rounded p-1 text-brand-navy hover:bg-gray-100 cursor-pointer">
+                      <Check size={13} />
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    <span className="min-w-0 flex-1 truncate">{q.metin}</span>
+                    <button type="button" onClick={() => duzenlemeyeBasla(i)} title="Düzenle" className="rounded p-1 text-gray-400 opacity-60 hover:bg-gray-100 hover:text-brand-navy group-hover:opacity-100 cursor-pointer">
+                      <Pencil size={12} />
+                    </button>
+                  </>
+                )}
+                <button type="button" onClick={() => sil(i)} title="Sil" className="rounded p-1 text-gray-400 opacity-60 hover:bg-rose-50 hover:text-rose-600 group-hover:opacity-100 cursor-pointer">
+                  <Trash2 size={12} />
+                </button>
+              </li>
+            );
+          })}
         </ol>
       )}
 
-      {/* Listede olmayan soru */}
-      <div className="mt-4 border-t border-gray-100 pt-3">
-        {!ekAcik ? (
-          <button type="button" onClick={() => setEkAcik(true)} className="flex items-center gap-1.5 text-xs font-bold text-gray-500 hover:text-brand-navy cursor-pointer">
-            <Plus size={14} /> Listede olmayan bir soru sor
+      {/* Yeni soru: her zaman açık; hazır sorular bitince de soru sorulmaya devam edilir */}
+      <form onSubmit={ekSoruSor} className="mt-4 space-y-2 border-t border-gray-100 pt-4">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-gray-400">
+            <Plus size={13} /> Yeni soru
+          </span>
+          <span className="ml-auto"><TurSecici deger={ekTur} degistir={setEkTur} /></span>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <input
+            value={ekMetin}
+            onChange={(e) => setEkMetin(e.target.value)}
+            placeholder="Soruyu yazın (evet/hayır ile cevaplanacak şekilde)…"
+            className="min-w-0 flex-1 rounded-xl border border-gray-200 px-4 py-2.5 text-sm outline-none focus:border-brand-orange"
+          />
+          <button
+            type="submit"
+            disabled={!hazir || !ekMetin.trim() || gonderiliyor}
+            title={hazir ? 'Bu soruyu şimdi sor' : 'Bekleme bitince sorulabilir'}
+            className="flex items-center gap-2 rounded-xl bg-brand-navy px-4 py-2.5 text-xs font-bold text-white transition disabled:cursor-not-allowed disabled:opacity-40 cursor-pointer"
+          >
+            <Send size={14} /> Şimdi sor
           </button>
-        ) : (
-          <form onSubmit={ekSoruSor} className="space-y-2">
-            <TurSecici deger={ekTur} degistir={setEkTur} />
-            <div className="flex gap-2">
-              <input
-                value={ekMetin}
-                onChange={(e) => setEkMetin(e.target.value)}
-                disabled={kapali}
-                placeholder="Soruyu yazın…"
-                className="min-w-0 flex-1 rounded-xl border border-gray-200 px-4 py-2.5 text-sm outline-none focus:border-brand-orange disabled:bg-gray-50"
-              />
-              <button
-                type="submit"
-                disabled={!hazir || !ekMetin.trim() || gonderiliyor}
-                className="flex items-center gap-2 rounded-xl bg-brand-navy px-4 py-2.5 text-xs font-bold text-white transition disabled:cursor-not-allowed disabled:opacity-40 cursor-pointer"
-              >
-                <Send size={14} /> Sor
-              </button>
-            </div>
-            {!hazir && running && kayitId && <p className="text-[11px] text-gray-400">Bekleme bitince sorulabilir.</p>}
-          </form>
+          <button
+            type="button"
+            onClick={listeyeEkle}
+            disabled={!ekMetin.trim()}
+            className="flex items-center gap-1.5 rounded-xl bg-gray-100 px-3 py-2.5 text-xs font-bold text-gray-600 transition hover:bg-gray-200 disabled:cursor-not-allowed disabled:opacity-40 cursor-pointer"
+          >
+            <Plus size={14} /> Listeye ekle
+          </button>
+        </div>
+        {!hazir && running && kayitId && (
+          <p className="text-[11px] text-gray-400">"Şimdi sor" bekleme bitince açılır; "Listeye ekle" her zaman kullanılabilir.</p>
         )}
-      </div>
+      </form>
 
       {!mevcut && durumMetni && <p className="mt-3 text-xs text-gray-400">{durumMetni}</p>}
       {mevcut && !running && <p className="mt-3 text-xs text-gray-400">{durumMetni}</p>}
