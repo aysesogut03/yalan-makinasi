@@ -157,6 +157,8 @@ def parcalari_hazirla(argumanlar: argparse.Namespace) -> tuple[list[Parca], str 
     if argumanlar.goruntu:
         goruntu = KOK / "goruntu_isleme"
         kamera = ["--camera", argumanlar.kamera] if argumanlar.kamera else []
+        if argumanlar.arka:
+            kamera += ["--backend", argumanlar.arka]
         parcalar.append(Parca("görüntü", [str(ortam_python(goruntu)), "server.py", "--port", "8001"] + kamera, goruntu, 8001,
                               bekleme_s=90))
     elif argumanlar.sahte_goruntu:
@@ -269,6 +271,8 @@ def main(argv: list[str] | None = None) -> int:
     goruntu.add_argument("--goruntu", action="store_true", help="görüntü işlemeyi de aç (Windows, 8001 kapısı)")
     komut_satiri.add_argument("--kamera", help="görüntü için kamera numarası (0, 1, 2…) ya da telefon kamerası "
                               "adresi (http://192.168.1.50:8080/video)")
+    komut_satiri.add_argument("--arka", choices=["dshow", "msmf", "any"],
+                              help="kamera arka ucunu zorla (--kameralar hangisinin çalıştığını gösterir)")
     goruntu.add_argument("--sahte-goruntu", action="store_true",
                          help="kamerasız sahte görüntü sunucusunu aç (arayüzü denemek için, 8001 kapısı)")
     komut_satiri.add_argument("--sessiz", action="store_true", help="veri hattının saniyelik özetini gösterme")

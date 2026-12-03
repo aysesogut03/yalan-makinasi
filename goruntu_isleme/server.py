@@ -191,16 +191,59 @@ def render(frame, pts, snap, cw, ch, banner=None, panel=True):
     return canvas
 
 
-def kamera_ac(numara: int):
-    """Önce DirectShow, açılmazsa Media Foundation ve OpenCV'nin varsayılanı denenir.
-    Sanal kameralar (DroidCam, Iriun, OBS) bazen yalnızca birinde görünür."""
-    for arka_uc in (cv2.CAP_DSHOW, cv2.CAP_MSMF, cv2.CAP_ANY):
-        cap = cv2.VideoCapture(numara, arka_uc)
-        if cap.isOpened():
-            ok, _ = cap.read()
-            if ok:
-                return cap, arka_uc
+ARKA_UCLAR = {"dshow": cv2.CAP_DSHOW, "msmf": cv2.CAP_MSMF, "any": cv2.CAP_ANY}
+ARKA_ADLARI = {cv2.CAP_DSHOW: "dshow", cv2.CAP_MSMF: "msmf", cv2.CAP_ANY: "any"}
+# Denenecek ayarlar: ayarsız, 640x480, 640x480 + MJPG. DroidCam gibi sanal kameralar boyut
+# açıkça verilmezse düz yeşil/siyah kare verebiliyor.
+AYARLAR = (("ayarsız", None, None), ("640x480", (640, 480), None), ("640x480 MJPG", (640, 480), "MJPG"))
+
+
+def kare_duz_mu(kare) -> bool:
+    """Neredeyse tek renk kare (sanal kameranın yeşil/siyah boş görüntüsü)."""
+    return kare is None or float(kare.std()) < 4.0
+
+
+def kamera_dene(numara: int, arka_uc: int, boyut=None, fourcc=None):
+    """Kamerayı açar ve birkaç kare okur. (cap, durum) döner; durum 'ok', 'duz' ya da 'yok'."""
+    cap = cv2.VideoCapture(numara, arka_uc)
+    if not cap.isOpened():
         cap.release()
+        return None, "yok"
+    if fourcc:
+        cap.set(cv2.CAP_PROP_FOURCC, cv2.VideoWriter_fourcc(*fourcc))
+    if boyut:
+        cap.set(cv2.CAP_PROP_FRAME_WIDTH, boyut[0])
+        cap.set(cv2.CAP_PROP_FRAME_HEIGHT, boyut[1])
+    kare, bitis = None, time.time() + 3.0
+    okunan = 0
+    while time.time() < bitis and okunan < 15:   # ilk kareler çoğu kamerada boş gelir
+        ok, k = cap.read()
+        if ok:
+            okunan += 1
+            kare = k
+            if okunan >= 5 and not kare_duz_mu(kare):
+                return cap, "ok"
+    if kare is None:
+        cap.release()
+        return None, "yok"
+    return cap, "duz"
+
+
+def kamera_ac(numara: int, arka: str | None = None):
+    """Kamerayı açar: DirectShow, Media Foundation ve varsayılan arka uç, farklı ayarlarla denenir.
+    Düz renk (ör. yeşil) kare veren deneme geçersiz sayılır. arka verilirse yalnızca o arka uç."""
+    arkalar = [ARKA_UCLAR[arka]] if arka else [cv2.CAP_DSHOW, cv2.CAP_MSMF, cv2.CAP_ANY]
+    for arka_uc in arkalar:
+        for ad, boyut, fourcc in AYARLAR:
+            cap, durum = kamera_dene(numara, arka_uc, boyut, fourcc)
+            if durum == "ok":
+                print(f"  kamera {numara}: {ARKA_ADLARI[arka_uc]}, {ad} ile açıldı", flush=True)
+                return cap, arka_uc
+            if durum == "duz":
+                print(f"  kamera {numara}: {ARKA_ADLARI[arka_uc]}, {ad}: düz renk görüntü (boş), geçildi", flush=True)
+                cap.release()
+            elif ad == "ayarsız":
+                break                            # bu arka uçta hiç açılmıyor; ayarları deneme
     return None, None
 
 
@@ -320,21 +363,34 @@ def adres_ac(adres: str):
     return None
 
 
-def kameralari_listele(en_fazla: int = 6):
-    """Bu bilgisayardaki kameraları dener ve görüntü verenleri yazar."""
-    adlar = {cv2.CAP_DSHOW: "DirectShow", cv2.CAP_MSMF: "Media Foundation", cv2.CAP_ANY: "varsayılan"}
-    bulunan = 0
+def kameralari_listele(en_fazla: int = 5):
+    """Her kamerayı her arka uçla dener ve sonucu yazar (telefonun numarasını bulmak için)."""
+    print("Her kamera DirectShow (dshow) ve Media Foundation (msmf) ile deneniyor…")
+    calisan = []
     for numara in range(en_fazla):
-        cap, arka_uc = kamera_ac(numara)
-        if cap is None:
-            print(f"  {numara}: yok")
-            continue
-        _, kare = cap.read()
-        h, w = kare.shape[:2] if kare is not None else (0, 0)
-        print(f"  {numara}: AÇILDI  {w}x{h}  ({adlar[arka_uc]})")
-        cap.release()
-        bulunan += 1
-    print(f"{bulunan} kamera bulundu. Seçmek için: python baslat.py --goruntu --kamera <numara>")
+        sonuclar = []
+        for arka in ("dshow", "msmf"):
+            durum_metni = "yok"
+            for ad, boyut, fourcc in AYARLAR:
+                cap, durum = kamera_dene(numara, ARKA_UCLAR[arka], boyut, fourcc)
+                if cap is not None:
+                    w, h = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH)), int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
+                    cap.release()
+                if durum == "ok":
+                    durum_metni = f"GÖRÜNTÜ VAR {w}x{h} ({ad})"
+                    calisan.append((numara, arka))
+                    break
+                if durum == "duz":
+                    durum_metni = "düz renk (boş görüntü)"
+                elif ad == "ayarsız":
+                    break
+            sonuclar.append(f"{arka}: {durum_metni}")
+        print(f"  {numara}:  " + "   |   ".join(sonuclar), flush=True)
+    if calisan:
+        print("Kullanmak için, örneğin: python baslat.py --goruntu --kamera "
+              f"{calisan[-1][0]} --arka {calisan[-1][1]}")
+    else:
+        print("Görüntü veren kamera bulunamadı.")
 
 
 def main():
@@ -346,6 +402,8 @@ def main():
                          "Windows'ta normal kamera gibi görünür: numarasını deneyin (1, 2…)")
     ap.add_argument("--port", type=int, default=8001)
     ap.add_argument("--list-cameras", action="store_true", help="kameraları listele ve çık")
+    ap.add_argument("--backend", choices=sorted(ARKA_UCLAR), default=None,
+                    help="kamera arka ucunu zorla: dshow (DirectShow), msmf (Media Foundation), any")
     ap.add_argument("--host", default="127.0.0.1",
                     help="dinlenen adres (varsayılan: yalnızca bu bilgisayar; ağdan erişim için 0.0.0.0)")
     ap.add_argument("--no-preview", action="store_true")
@@ -396,7 +454,7 @@ def main():
             if adres_mi:                         # telefon / IP kamera akışı
                 cap = adres_ac(args.camera)
             else:
-                cap, arka_uc = kamera_ac(int(args.camera))
+                cap, arka_uc = kamera_ac(int(args.camera), args.backend)
             if cap is not None:
                 break
             ipucu = ("Telefon uygulaması açık mı, telefon ve bilgisayar aynı Wi-Fi'da mı? DroidCam aynı anda tek "
