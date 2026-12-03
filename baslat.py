@@ -14,6 +14,7 @@
 #     python3 baslat.py --adres COM3       gerçek ESP32 ile (macOS: /dev/cu.usbserial-0001)
 #     python3 baslat.py --goruntu          görüntü işlemeyi de açar (Windows, 8001 kapısı)
 #     python3 baslat.py --goruntu --kamera 1   başka kamera (telefon: DroidCam/Iriun) ya da --kamera http://…/video
+#     python3 baslat.py --kameralar        kameraları listeler (telefon kamerasının numarasını bulmak için)
 #     python3 baslat.py --sahte-goruntu    kamerasız sahte görüntü sunucusu (her işletim sistemi, 8001)
 #   Windows'ta "python3" yerine "python" yazılır.
 
@@ -273,7 +274,16 @@ def main(argv: list[str] | None = None) -> int:
     komut_satiri.add_argument("--sessiz", action="store_true", help="veri hattının saniyelik özetini gösterme")
     komut_satiri.add_argument("--tarayici-yok", action="store_true", help="tarayıcıyı kendiliğinden açma")
     komut_satiri.add_argument("--kur", action="store_true", help="ortamları ve paketleri kur, sonra çık")
+    komut_satiri.add_argument("--kameralar", action="store_true", help="görüntü için kullanılabilecek kameraları listele")
     argumanlar = komut_satiri.parse_args(argv)
+
+    if argumanlar.kameralar:
+        goruntu = KOK / "goruntu_isleme"
+        if not ortam_python(goruntu).exists():
+            print(f"Önce görüntü ortamını kurun: {KOMUT} --kur --goruntu")
+            return 1
+        print("Kameralar deneniyor (telefon uygulamasının bilgisayar programı açık olmalı)…")
+        return subprocess.run([str(ortam_python(goruntu)), "server.py", "--list-cameras"], cwd=goruntu).returncode
 
     if argumanlar.kur:
         return kur(argumanlar.goruntu)

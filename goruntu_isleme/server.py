@@ -191,6 +191,36 @@ def render(frame, pts, snap, cw, ch, banner=None, panel=True):
     return canvas
 
 
+def kamera_ac(numara: int):
+    """Önce DirectShow, açılmazsa Media Foundation ve OpenCV'nin varsayılanı denenir.
+    Sanal kameralar (DroidCam, Iriun, OBS) bazen yalnızca birinde görünür."""
+    for arka_uc in (cv2.CAP_DSHOW, cv2.CAP_MSMF, cv2.CAP_ANY):
+        cap = cv2.VideoCapture(numara, arka_uc)
+        if cap.isOpened():
+            ok, _ = cap.read()
+            if ok:
+                return cap, arka_uc
+        cap.release()
+    return None, None
+
+
+def kameralari_listele(en_fazla: int = 6):
+    """Bu bilgisayardaki kameraları dener ve görüntü verenleri yazar."""
+    adlar = {cv2.CAP_DSHOW: "DirectShow", cv2.CAP_MSMF: "Media Foundation", cv2.CAP_ANY: "varsayılan"}
+    bulunan = 0
+    for numara in range(en_fazla):
+        cap, arka_uc = kamera_ac(numara)
+        if cap is None:
+            print(f"  {numara}: yok")
+            continue
+        _, kare = cap.read()
+        h, w = kare.shape[:2] if kare is not None else (0, 0)
+        print(f"  {numara}: AÇILDI  {w}x{h}  ({adlar[arka_uc]})")
+        cap.release()
+        bulunan += 1
+    print(f"{bulunan} kamera bulundu. Seçmek için: python baslat.py --goruntu --kamera <numara>")
+
+
 def main():
     global latest
     ap = argparse.ArgumentParser()
@@ -199,6 +229,7 @@ def main():
                          "(örn http://192.168.1.50:8080/video). DroidCam/Iriun gibi uygulamalar "
                          "Windows'ta normal kamera gibi görünür: numarasını deneyin (1, 2…)")
     ap.add_argument("--port", type=int, default=8001)
+    ap.add_argument("--list-cameras", action="store_true", help="kameraları listele ve çık")
     ap.add_argument("--host", default="127.0.0.1",
                     help="dinlenen adres (varsayılan: yalnızca bu bilgisayar; ağdan erişim için 0.0.0.0)")
     ap.add_argument("--no-preview", action="store_true")
@@ -217,6 +248,9 @@ def main():
     ap.add_argument("--pairs", type=int, default=6,
                     help="rehberli kayıtta doğru/yalan bölüm çifti sayısı (en az 3; varsayılan 6)")
     args = ap.parse_args()
+    if args.list_cameras:
+        kameralari_listele()
+        return
     args.record = args.record or args.guided
     guided = Guided(pairs=args.pairs) if args.guided else None
     banner = None
@@ -233,17 +267,19 @@ def main():
     threading.Thread(target=server.run, daemon=True).start()
 
     adres_mi = not args.camera.strip().isdigit()
+    arka_uc = None
     if adres_mi:                                 # telefon / IP kamera akışı (FFmpeg ile okunur)
         cap = cv2.VideoCapture(args.camera.strip())
     else:
-        cap = cv2.VideoCapture(int(args.camera), cv2.CAP_DSHOW)
-    if not cap.isOpened():
-        raise SystemExit(f"Kamera açılamadı: {args.camera}. Başka bir numara deneyin (--camera 1) "
-                         "ya da telefon uygulamasının gösterdiği adresi yazın.")
+        cap, arka_uc = kamera_ac(int(args.camera))
+    if cap is None or not cap.isOpened():
+        raise SystemExit(f"Kamera açılamadı: {args.camera}. Kameraları görmek için: python baslat.py --kameralar "
+                         "(telefon uygulamasının bilgisayar programı açık olmalı). "
+                         "Adres veren uygulamada: --kamera http://<telefon-ip>:<kapı>/video")
     cap.set(cv2.CAP_PROP_FRAME_WIDTH, 640)
     cap.set(cv2.CAP_PROP_FRAME_HEIGHT, 480)
     cap.set(cv2.CAP_PROP_FPS, 30)
-    if args.exposure is not None and not adres_mi:
+    if args.exposure is not None and not adres_mi and arka_uc == cv2.CAP_DSHOW:
         cap.set(cv2.CAP_PROP_AUTO_EXPOSURE, 0.25)    # DirectShow: 0.25 = manuel
         cap.set(cv2.CAP_PROP_EXPOSURE, args.exposure)
     print(f"Sunucu: http://localhost:{args.port}  (ws://localhost:{args.port}/ws)")
