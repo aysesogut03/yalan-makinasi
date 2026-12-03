@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { MessageCircleQuestion, Send, SkipForward, Timer, CheckCircle2, Plus, Pencil, Trash2, Check } from 'lucide-react';
 import { sessionService, PlanliSoru, Soru, SoruTuru, soruPlaniAnahtari } from '../services/api';
 import { VARSAYILAN_PLAN } from '../services/soruPlani';
+import { useAyarlar } from '../services/ayarlar';
 
 // Soru sorma paneli. Yeni Oturum'da hazırlanan sorular (nötr, kontrol ve asıl, karışık sırada)
 // sırayla gelir; yazmak gerekmez. İlk soru 60 sn'lik kalibrasyondan, sonrakiler bir önceki
@@ -15,8 +16,9 @@ interface SoruPaneliProps {
   elapsed: number;
 }
 
-const DINLENME_SN = 60;      // Kalibrasyon: ilk sorudan önce sakin bekleme
-const SORU_ARALIGI_SN = 15;  // GSR tepkisi birkaç saniyede başlar ve yavaş söner; tepkiler karışmasın
+// Varsayılanlar; Ayarlar sayfasından değiştirilebilir (backend kapalıysa bunlar kullanılır)
+const VARSAYILAN_DINLENME_SN = 60;      // Kalibrasyon: ilk sorudan önce sakin bekleme
+const VARSAYILAN_SORU_ARALIGI_SN = 15;  // GSR tepkisi birkaç saniyede başlar ve yavaş söner; tepkiler karışmasın
 
 
 const TURLER: { deger: SoruTuru; etiket: string; aciklama: string }[] = [
@@ -65,6 +67,9 @@ const TurSecici: React.FC<{ deger: SoruTuru; degistir: (t: SoruTuru) => void; ka
 
 export const SoruPaneli: React.FC<SoruPaneliProps> = ({ running, elapsed }) => {
   const kayitId = sessionStorage.getItem('aktifOturumId');
+  const ayarlar = useAyarlar();
+  const DINLENME_SN = ayarlar?.olcum.kalibrasyon_sn ?? VARSAYILAN_DINLENME_SN;
+  const SORU_ARALIGI_SN = ayarlar?.olcum.soru_araligi_sn ?? VARSAYILAN_SORU_ARALIGI_SN;
   const [plan, setPlan] = useState<PlanliSoru[]>(() => planiOku(kayitId));
   const [siradaki, setSiradaki] = useState(0);  // plandaki sıradaki sorunun yeri
   const [sorular, setSorular] = useState<Soru[]>([]);
@@ -272,7 +277,7 @@ export const SoruPaneli: React.FC<SoruPaneliProps> = ({ running, elapsed }) => {
           <CheckCircle2 size={16} className="shrink-0" />
           <span>
             Hazırlanan sorular bitti. Aşağıdan yeni soru sorabilir ya da listeye ekleyebilirsiniz.
-            {running && ' Bitirmek için son sorudan 15 sn sonra Durdur\'a basın.'}
+            {running && ` Bitirmek için son sorudan ${SORU_ARALIGI_SN} sn sonra Durdur'a basın.`}
           </span>
         </div>
       )}

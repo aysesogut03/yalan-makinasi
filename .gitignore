@@ -9,3 +9,4 @@ backend/oturumlar.json
 backend/yalan_makinesi.db
 backend/.env
 .env
+backend/ayarlar.json

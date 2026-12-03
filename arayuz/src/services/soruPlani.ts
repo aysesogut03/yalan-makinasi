@@ -4,7 +4,7 @@
 //   nötr    cevabı belli, stres yaratmayan soru: kişinin normal tepkisini ve gürültüyü ölçer
 //   kontrol herkesi biraz geren genel soru: asıl sorularla karşılaştırma ölçütü
 //   asıl    test edilen soru
-import { PlanliSoru, sessionService, soruPlaniAnahtari } from './api';
+import { api, PlanliSoru, sessionService, soruPlaniAnahtari } from './api';
 
 export const NOTR_SORULAR = [
   'Şu anda bir sandalyede oturuyor musun?',
@@ -45,7 +45,17 @@ export const planOlustur = (notr: string[], kontrol: string[], asil: string[]): 
 export const VARSAYILAN_PLAN = planOlustur(NOTR_SORULAR, KONTROL_SORULAR, ASIL_SORULAR);
 
 /** Katılımcı için oturum açar, soru planını kaydeder ve Canlı Ölçüm için aktif oturumu ayarlar. */
-export async function olcumOturumuAc(katilimciId: number, plan: PlanliSoru[] = VARSAYILAN_PLAN, notlar?: string) {
+export async function olcumOturumuAc(katilimciId: number, plan?: PlanliSoru[], notlar?: string) {
+  if (!plan) {
+    // Plan verilmediyse Ayarlar sayfasındaki hazır sorular (backend kapalıysa varsayılanlar)
+    try {
+      const { sorular } = (await api.get('/ayarlar')).data;
+      plan = planOlustur(sorular.notr, sorular.kontrol, sorular.asil);
+    } catch {
+      plan = VARSAYILAN_PLAN;
+    }
+    if (!plan.length) plan = VARSAYILAN_PLAN;
+  }
   const sonuc = await sessionService.createSession({
     katilimci_id: katilimciId,
     test_adi: 'Poligraf Biyosinyal Oturumu',

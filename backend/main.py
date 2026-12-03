@@ -3,17 +3,21 @@ import time
 from uuid import uuid4
 
 from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
+from fastapi.responses import Response
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
+import json
+
 import analiz
+import ayarlar
 import veritabani as vt
 import goruntu
 import kart
 from schemas import LoginRequest, KatilimciCreate, OturumCreate, OturumBitis, SoruSor, SoruCevap
 from auth import authenticate_user, create_access_token
 from kayit_okuyucu import (
-    CanliOkuyucu, canli_mi, en_guncel_oturum, oturum_ozeti, KAYIT_DIZINI,
+    CanliOkuyucu, canli_mi, en_guncel_oturum, oturum_klasorleri, oturum_meta, oturum_ozeti, KAYIT_DIZINI,
 )
 
 app = FastAPI(title="Yalan Makinesi REST API", version="1.0")
@@ -188,7 +192,9 @@ def _goruntu_z(oturum: dict) -> dict:
 def _analiz_et(oturum_id: int):
     oturum = vt.oturum_getir(oturum_id=oturum_id, sorularla=True)
     try:
-        sonuc = analiz.oturumu_analiz_et(oturum, KAYIT_DIZINI, _goruntu_z(oturum))
+        a = ayarlar.oku()["analiz"]
+        sonuc = analiz.oturumu_analiz_et(oturum, KAYIT_DIZINI, _goruntu_z(oturum),
+                                         agirliklar=a["agirliklar"], tepki_esigi=a["tepki_esigi"])
     except analiz.AnalizHatasi as h:
         return None, str(h)
     analiz.sonuclari_kaydet(vt, oturum, sonuc)
@@ -337,7 +343,93 @@ async def websocket_endpoint(websocket: WebSocket):
         print("İstemci canlı veri yayınından ayrıldı.")
 
 
-# 7. Teşhis
+# 7. Ayarlar ve sistem durumu (Ayarlar sayfası)
+class SifreDegistir(BaseModel):
+    kullanici: str = "admin"
+    mevcut: str
+    yeni: str
+
+
+@app.get("/api/ayarlar")
+def ayarlari_getir():
+    return {**ayarlar.oku(), "varsayilan": ayarlar.VARSAYILAN}
+
+
+@app.put("/api/ayarlar")
+def ayarlari_kaydet(yeni: dict):
+    try:
+        return ayarlar.guncelle(yeni)
+    except ayarlar.AyarHatasi as h:
+        raise HTTPException(status_code=400, detail=str(h))
+
+
+@app.post("/api/ayarlar/varsayilan")
+def ayarlari_sifirla():
+    return ayarlar.varsayilana_don()
+
+
+@app.post("/api/ayarlar/sifre")
+def sifre_degistir(istek: SifreDegistir):
+    if not authenticate_user(istek.kullanici, istek.mevcut):
+        raise HTTPException(status_code=400, detail="Mevcut şifre yanlış")
+    try:
+        ayarlar.sifre_degistir(istek.kullanici, istek.yeni)
+    except ayarlar.AyarHatasi as h:
+        raise HTTPException(status_code=400, detail=str(h))
+    return {"status": "success"}
+
+
+def _seri_portlar():
+    """Bilgisayardaki seri portlar (pyserial kurulu değilse None)."""
+    try:
+        from serial.tools import list_ports
+    except ImportError:
+        return None
+    return [{"ad": p.device, "aciklama": p.description} for p in list_ports.comports()]
+
+
+def _klasor_boyutu(klasor) -> int:
+    try:
+        return sum(f.stat().st_size for f in klasor.rglob("*") if f.is_file())
+    except OSError:
+        return 0
+
+
+@app.get("/api/sistem")
+def sistem_durumu():
+    """Ayarlar sayfasındaki durum kartları: veritabanı, ESP32/veri hattı, görüntü, kayıtlar."""
+    klasor = en_guncel_oturum()
+    canli = klasor is not None and canli_mi(klasor)
+    kaynak = oturum_meta(klasor).get("kaynak") if canli else None
+    klasorler = oturum_klasorleri()
+    g = goruntu_istemcisi.durum()
+    return {
+        "veritabani": {"nerede": vt.nerede(), "postgres": vt.postgres_mi(),
+                       "katilimci": len(vt.katilimcilari_listele()), "oturum": len(vt.oturumlari_listele())},
+        "esp32": {"canli": canli, "kaynak": kaynak,
+                  "sahte": bool(kaynak and kaynak.startswith("socket://")),
+                  "klasor": klasor.name if canli else None},
+        "seri_portlar": _seri_portlar(),
+        "goruntu": {"bagli": g["bagli"], "sunucu_acik": g.get("sunucu_acik"), "hata": g.get("hata"),
+                    "adres": g["adres"], "fps": (g["son"] or {}).get("fps") if g["son"] else None},
+        "kayitlar": {"dizin": str(KAYIT_DIZINI), "sayi": len(klasorler),
+                     "boyut_mb": round(sum(_klasor_boyutu(k) for k in klasorler) / 1e6, 1)},
+    }
+
+
+@app.get("/api/disa-aktar")
+def disa_aktar():
+    """Bütün katılımcılar ve oturumlar (sorularıyla) tek bir JSON dosyası olarak."""
+    oturumlar = [vt.oturum_getir(oturum_id=o["id"], sorularla=True) for o in vt.oturumlari_listele()]
+    veri = {"olusturma": time.strftime("%Y-%m-%d %H:%M:%S"),
+            "katilimcilar": vt.katilimcilari_listele(), "oturumlar": oturumlar}
+    govde = json.dumps(veri, ensure_ascii=False, indent=2, default=str)
+    ad = time.strftime("yalan-makinesi-%Y%m%d-%H%M.json")
+    return Response(govde, media_type="application/json",
+                    headers={"Content-Disposition": f'attachment; filename="{ad}"'})
+
+
+# 8. Teşhis
 @app.get("/api/debug")
 def debug():
     klasor = en_guncel_oturum()

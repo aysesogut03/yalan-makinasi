@@ -163,19 +163,24 @@ def _yuvarla(x, n=2):
 # Oturum analizi
 # =============================================================================
 
-def birlesik_skor(zler: dict) -> float | None:
+def birlesik_skor(zler: dict, agirliklar: dict | None = None) -> float | None:
     """Ölçülebilen sinyallerin z-skorlarının ağırlıklı ortalaması (ağırlıklar yeniden ölçeklenir)."""
-    var = {ad: z for ad, z in zler.items() if z is not None}
+    agirliklar = agirliklar or AGIRLIKLAR
+    var = {ad: z for ad, z in zler.items() if z is not None and agirliklar.get(ad, 0) > 0}
     if not var:
         return None
-    toplam = sum(AGIRLIKLAR[ad] for ad in var)
-    return sum(AGIRLIKLAR[ad] * z for ad, z in var.items()) / toplam
+    toplam = sum(agirliklar[ad] for ad in var)
+    return sum(agirliklar[ad] * z for ad, z in var.items()) / toplam
 
 
-def oturumu_analiz_et(oturum: dict, kayit_dizini: Path, goruntu_z: dict | None = None) -> dict:
+def oturumu_analiz_et(oturum: dict, kayit_dizini: Path, goruntu_z: dict | None = None,
+                      agirliklar: dict | None = None, tepki_esigi: float | None = None) -> dict:
     """oturum: veritabanından sorularıyla birlikte (vt.oturum_getir(..., sorularla=True)).
-    goruntu_z: {soru sırası: görüntü z-skoru}; görüntü işleme kapalıysa None ya da boş."""
+    goruntu_z: {soru sırası: görüntü z-skoru}; görüntü işleme kapalıysa None ya da boş.
+    agirliklar, tepki_esigi: Ayarlar sayfasından (backend/ayarlar.py); yoksa bu dosyadakiler."""
     goruntu_z = goruntu_z or {}
+    agirliklar = agirliklar or AGIRLIKLAR
+    TEPKI_ESIGI = tepki_esigi if tepki_esigi is not None else globals()["TEPKI_ESIGI"]
     sorular = sorted(oturum.get("sorular", []), key=lambda s: s["t"])
     if not sorular:
         raise AnalizHatasi("Oturumda hiç soru yok.")
@@ -249,10 +254,11 @@ def oturumu_analiz_et(oturum: dict, kayit_dizini: Path, goruntu_z: dict | None =
         if s["_goruntu_z"] is None and goruntu_z:
             s["_uyarilar"].append("Görüntü ölçülemedi (yüz görünmedi)")
         # Görüntü yalnızca GSR ya da nabızla birlikte kullanılır; tek başına karar vermez
-        if s["_gsr_z"] is None and s["_nabiz_z"] is None:
+        fizyolojik = [ad for ad in ("gsr", "nabiz") if s[f"_{ad}_z"] is not None and agirliklar.get(ad, 0) > 0]
+        if not fizyolojik:
             s["_skor"] = None
         else:
-            s["_skor"] = birlesik_skor({"gsr": s["_gsr_z"], "nabiz": s["_nabiz_z"], "goruntu": s["_goruntu_z"]})
+            s["_skor"] = birlesik_skor({"gsr": s["_gsr_z"], "nabiz": s["_nabiz_z"], "goruntu": s["_goruntu_z"]}, agirliklar)
 
     # --- 5. Karar ---
     kontrol = [s["_skor"] for s in sorular if s["tur"] == "kontrol" and s["_skor"] is not None]
@@ -297,7 +303,8 @@ def oturumu_analiz_et(oturum: dict, kayit_dizini: Path, goruntu_z: dict | None =
         "asil_esigi": _yuvarla(asil_esigi),
         "yalan_orani": _yuvarla(yalan_orani, 3),
         "yalan_skoru": yalan_skoru,
-        "agirliklar": AGIRLIKLAR,
+        "agirliklar": agirliklar,
+        "tepki_esigi": TEPKI_ESIGI,
         "goruntu_kullanildi": any(s["_goruntu_z"] is not None for s in sorular),
         "sorular": [{
             "sira": s["sira"], "tur": s["tur"], "metin": s["metin"], "cevap": s.get("cevap"),
