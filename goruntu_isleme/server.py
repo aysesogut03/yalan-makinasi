@@ -204,6 +204,35 @@ def kamera_ac(numara: int):
     return None, None
 
 
+def adres_adaylari(adres: str) -> list[str]:
+    """Telefon kamerası adresi için denenecek adresler. DroidCam /video'nun yanında /mjpegfeed de verir."""
+    adres = adres.strip().rstrip("/")
+    adaylar = [adres]
+    if adres.endswith("/video"):
+        adaylar.append(adres[: -len("/video")] + "/mjpegfeed")
+    elif "/" not in adres.split("://", 1)[-1]:      # yalnızca http://ip:kapı yazıldıysa
+        adaylar += [adres + "/video", adres + "/mjpegfeed"]
+    return adaylar
+
+
+def adres_ac(adres: str):
+    """Telefon/IP kamera akışını açar; her denemenin sonucunu yazar."""
+    for aday in adres_adaylari(adres):
+        for arka_uc, ad in ((cv2.CAP_FFMPEG, "FFmpeg"), (cv2.CAP_ANY, "varsayılan")):
+            cap = cv2.VideoCapture(aday, arka_uc)
+            if not cap.isOpened():
+                print(f"  {aday} ({ad}): bağlanılamadı")
+                cap.release()
+                continue
+            ok, _ = cap.read()
+            if ok:
+                print(f"  {aday} ({ad}): AÇILDI")
+                return cap
+            print(f"  {aday} ({ad}): bağlandı ama görüntü gelmedi")
+            cap.release()
+    return None
+
+
 def kameralari_listele(en_fazla: int = 6):
     """Bu bilgisayardaki kameraları dener ve görüntü verenleri yazar."""
     adlar = {cv2.CAP_DSHOW: "DirectShow", cv2.CAP_MSMF: "Media Foundation", cv2.CAP_ANY: "varsayılan"}
@@ -267,22 +296,43 @@ def main():
     threading.Thread(target=server.run, daemon=True).start()
 
     adres_mi = not args.camera.strip().isdigit()
-    arka_uc = None
-    if adres_mi:                                 # telefon / IP kamera akışı (FFmpeg ile okunur)
-        cap = cv2.VideoCapture(args.camera.strip())
-    else:
-        cap, arka_uc = kamera_ac(int(args.camera))
-    if cap is None or not cap.isOpened():
-        raise SystemExit(f"Kamera açılamadı: {args.camera}. Kameraları görmek için: python baslat.py --kameralar "
-                         "(telefon uygulamasının bilgisayar programı açık olmalı). "
-                         "Adres veren uygulamada: --kamera http://<telefon-ip>:<kapı>/video")
-    cap.set(cv2.CAP_PROP_FRAME_WIDTH, 640)
-    cap.set(cv2.CAP_PROP_FRAME_HEIGHT, 480)
-    cap.set(cv2.CAP_PROP_FPS, 30)
-    if args.exposure is not None and not adres_mi and arka_uc == cv2.CAP_DSHOW:
-        cap.set(cv2.CAP_PROP_AUTO_EXPOSURE, 0.25)    # DirectShow: 0.25 = manuel
-        cap.set(cv2.CAP_PROP_EXPOSURE, args.exposure)
-    print(f"Sunucu: http://localhost:{args.port}  (ws://localhost:{args.port}/ws)")
+
+    def kamerayi_ac():
+        """Kamera açılana kadar dener. Açılmazsa süreç kapanmaz: hata /latest'te ve arayüzde görünür,
+        sistemin geri kalanı (backend, veri hattı) çalışmaya devam eder."""
+        global latest
+        deneme = 0
+        while True:
+            deneme += 1
+            print(f"Kamera açılıyor: {args.camera} (deneme {deneme})", flush=True)
+            arka_uc = None
+            if adres_mi:                         # telefon / IP kamera akışı
+                cap = adres_ac(args.camera)
+            else:
+                cap, arka_uc = kamera_ac(int(args.camera))
+            if cap is not None:
+                break
+            ipucu = ("Telefon uygulaması açık mı, telefon ve bilgisayar aynı Wi-Fi'da mı? DroidCam aynı anda tek "
+                     "bağlantı kabul eder: bilgisayardaki DroidCam programını ve bu adresi açan tarayıcı "
+                     "sekmesini kapatın." if adres_mi else
+                     "Kameraları görmek için: python baslat.py --kameralar (telefon uygulamasının bilgisayar "
+                     "programı açık olmalı).")
+            hata = f"Kamera açılamadı: {args.camera}. {ipucu}"
+            print(hata + " 5 sn sonra yeniden denenecek.", flush=True)
+            latest = {"status": "kamera_yok", "hata": hata, "kamera": args.camera, "t": time.time()}
+            time.sleep(5)
+        cap.set(cv2.CAP_PROP_FRAME_WIDTH, 640)
+        cap.set(cv2.CAP_PROP_FRAME_HEIGHT, 480)
+        cap.set(cv2.CAP_PROP_FPS, 30)
+        if args.exposure is not None and arka_uc == cv2.CAP_DSHOW:
+            cap.set(cv2.CAP_PROP_AUTO_EXPOSURE, 0.25)    # DirectShow: 0.25 = manuel
+            cap.set(cv2.CAP_PROP_EXPOSURE, args.exposure)
+        latest = {"status": "starting"}
+        print(f"Kamera açıldı: {args.camera}", flush=True)
+        return cap
+
+    print(f"Sunucu: http://localhost:{args.port}  (ws://localhost:{args.port}/ws)", flush=True)
+    cap = kamerayi_ac()
 
     writer = csv_file = None
     if args.record:
@@ -301,11 +351,18 @@ def main():
         cv2.resizeWindow(WIN, 960, 720)
     last_snap = last_video = 0.0
     snap = None
+    son_kare = time.time()
     while True:
         ok, frame = cap.read()
         if not ok:
             time.sleep(0.01)             # kamera kesilirse işlemciyi kilitleme
+            if time.time() - son_kare > 5:     # telefon bağlantısı koptu: yeniden aç
+                print("Kameradan 5 sn görüntü gelmedi; yeniden bağlanılıyor…", flush=True)
+                cap.release()
+                cap = kamerayi_ac()
+                son_kare = time.time()
             continue
+        son_kare = time.time()
         if frame.shape[1] > 640:                 # telefon kameraları büyük kare verir; analiz 640 genişlikte
             frame = cv2.resize(frame, (640, round(frame.shape[0] * 640 / frame.shape[1])),
                                interpolation=cv2.INTER_AREA)

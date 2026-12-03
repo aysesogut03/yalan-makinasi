@@ -192,7 +192,7 @@ export const VisionPage: React.FC = () => {
           }`}>
             <Radio size={13} />
             {baglanti === 'bagli' ? (son?.sahte ? 'Sahte görüntü sunucusu' : 'Kamera · bağlı')
-              : baglanti === 'goruntu_yok' ? 'Görüntü sunucusu kapalı' : 'Backend bağlı değil'}
+              : baglanti === 'goruntu_yok' ? (durum?.hata ? 'Kamera açılamadı' : 'Görüntü sunucusu kapalı') : 'Backend bağlı değil'}
           </div>
           <button
             onClick={kalibreEt}
@@ -205,7 +205,12 @@ export const VisionPage: React.FC = () => {
         </div>
       </div>
 
-      {baglanti === 'goruntu_yok' && (
+      {baglanti === 'goruntu_yok' && durum?.hata && (
+        <div className="rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs font-medium text-rose-800">
+          {durum.hata} Görüntü sunucusu birkaç saniyede bir yeniden deniyor.
+        </div>
+      )}
+      {baglanti === 'goruntu_yok' && !durum?.hata && (
         <div className="rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs font-medium text-amber-800">
           Backend çalışıyor ama görüntü işleme sunucusuna ({durum?.adres ?? 'http://127.0.0.1:8001'}) ulaşamıyor.
           Proje kökünde <code className="rounded bg-amber-100 px-1">python baslat.py --goruntu</code> (Windows, kamera) ya da{' '}

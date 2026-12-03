@@ -65,6 +65,8 @@ class GoruntuIstemcisi:
         self.vt = vt
         self.adres = adres
         self.son: dict | None = None
+        self.hata: str | None = None        # görüntü sunucusu açık ama kamera açılamadıysa nedeni
+        self._sunucu_alinma = 0.0
         self._son_alinma = 0.0
         self._son_t = None
         self._oturum_id: int | None = None
@@ -101,6 +103,8 @@ class GoruntuIstemcisi:
             "kayit_oturum_id": self._oturum_id,
             "kaydedilen": self._kayitli,
             "son": self.son if self.bagli else None,
+            "sunucu_acik": time.time() - self._sunucu_alinma < BAGLI_SAYILMA,
+            "hata": self.hata if time.time() - self._sunucu_alinma < BAGLI_SAYILMA else None,
         }
 
     # --- kayıt ---
@@ -141,6 +145,9 @@ class GoruntuIstemcisi:
     def _dongu(self):
         while not self._dur.is_set():
             mesaj = self._oku()
+            if mesaj is not None:
+                self._sunucu_alinma = time.time()
+                self.hata = mesaj.get("hata") if mesaj.get("status") == "kamera_yok" else None
             if mesaj is not None and mesaj.get("tur") == "goruntu":
                 self.son = mesaj
                 self._son_alinma = time.time()

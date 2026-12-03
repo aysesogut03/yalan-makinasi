@@ -46,6 +46,8 @@ export interface GoruntuDurumu {
   kayit_oturum_id: number | null;
   kaydedilen: number;
   son: GoruntuMesaji | null;
+  sunucu_acik?: boolean;
+  hata?: string | null; // görüntü sunucusu açık ama kamera açılamadı
 }
 
 export interface GoruntuSoruSonucu {
