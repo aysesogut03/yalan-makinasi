@@ -202,7 +202,7 @@ export const GoruntuOturumOzeti: React.FC<{ oturumId: number; yenile?: number }>
       )}
       <p className="text-[11px] leading-relaxed text-gray-400">
         Normal değerler ilk asıl sorudan önceki {analiz.normal.satir} saniyeden alındı. "Artış var": sorudan sonraki ifade skoru
-        normalin {analiz.esik_z} standart sapma üstünde. Görüntü değerleri yalan hükmü değildir; GSR ve nabızla birlikte yorumlanmalıdır.
+        normalin {analiz.esik_z} standart sapma üstünde. Görüntü z-skoru, tepki skoruna GSR ve nabızla birlikte %20 ağırlıkla katılır; tek başına karar vermez.
       </p>
     </div>
   );

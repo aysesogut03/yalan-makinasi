@@ -169,10 +169,19 @@ def bitir_oturum(kayit_id: str, bitis: OturumBitis):
             "analiz": sonuc, "analiz_hatasi": hata}
 
 
+def _goruntu_z(oturum: dict) -> dict:
+    """Soru sırası -> görüntü z-skoru (görüntü işleme o oturumda kapalıysa boş)."""
+    satirlar = vt.goruntu_olcumleri(oturum["id"])
+    if not satirlar:
+        return {}
+    g = goruntu.oturumu_analiz_et(oturum, satirlar)
+    return {s["sira"]: s["ifade_z"] for s in g["sorular"] if s["ifade_z"] is not None}
+
+
 def _analiz_et(oturum_id: int):
     oturum = vt.oturum_getir(oturum_id=oturum_id, sorularla=True)
     try:
-        sonuc = analiz.oturumu_analiz_et(oturum, KAYIT_DIZINI)
+        sonuc = analiz.oturumu_analiz_et(oturum, KAYIT_DIZINI, _goruntu_z(oturum))
     except analiz.AnalizHatasi as h:
         return None, str(h)
     analiz.sonuclari_kaydet(vt, oturum, sonuc)

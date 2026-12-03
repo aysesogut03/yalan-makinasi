@@ -184,6 +184,7 @@ export interface AnalizSorusu {
   nabiz_tepki_bpm: number | null;
   gsr_z: number | null;
   nabiz_z: number | null;
+  goruntu_z?: number | null;   // görüntü işleme (ifade hareketliliği) z-skoru
   skor: number | null;
   tepki_var: boolean | null;
   uyarilar: string[];
@@ -203,6 +204,8 @@ export interface AnalizSonucu {
   asil_esigi: number;
   yalan_orani: number | null;
   yalan_skoru: number | null;
+  agirliklar?: { gsr: number; nabiz: number; goruntu: number };
+  goruntu_kullanildi?: boolean;
   sorular: AnalizSorusu[];
   uyarilar: string[];
 }

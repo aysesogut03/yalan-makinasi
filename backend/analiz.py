@@ -14,8 +14,12 @@
 #  3. Bu tepkiler, aynı ölçüm dinlenme sırasında rastgele anlarda yapılsaydı ne çıkardı sorusuyla
 #     karşılaştırılır (dinlenme + nötr sorular = "gürültü dağılımı"): z = (tepki − ort) / sapma.
 #     Böylece kişinin kendi doğal dalgalanmasından büyük olan tepkiler ayırt edilir.
-#  4. Skor = 0.7 × GSR z + 0.3 × nabız z (nabız yoksa yalnızca GSR). GSR, stresi en net
-#     gösteren sinyal olduğu için ağırlığı büyüktür.
+#  4. Skor = 0.55 × GSR z + 0.25 × nabız z + 0.20 × görüntü z. Ölçülemeyen sinyal çıkarılır ve
+#     kalan ağırlıklar toplamı 1 olacak şekilde büyütülür (ör. görüntü yoksa 0.69 GSR + 0.31 nabız).
+#     GSR, stresi en net gösteren sinyal olduğu için ağırlığı büyüktür. Görüntü z'si
+#     (backend/goruntu.py): sorudan 1-10 sn sonraki ifade hareketliliğinin, ilk asıl sorudan
+#     önceki normal değerine göre sapması. Görüntü tek başına zayıf bir işaret olduğu için
+#     ağırlığı en küçüktür (goruntu_isleme/README.md, 6. bölüm).
 #  5. Asıl soru, skoru hem gürültüden (z ≥ 2) hem de kontrol sorularının ortalamasından
 #     büyükse "tepki var" sayılır. Yalan oranı = tepki verilen asıl soru / asıl soru.
 #  6. Yalan skoru (0-100): asıl soruların ortalama skoru ile kontrol sorularınınki arasındaki
@@ -45,7 +49,7 @@ ATIM_MIN_SN, ATIM_MAX_SN = 0.33, 1.5   # 40-180 BPM
 ATIM_SAPMA = 0.30            # Komşu atımların ortancasından %30'dan fazla sapan aralık atılır
 
 # --- Karar kuralları ---
-GSR_AGIRLIK, NABIZ_AGIRLIK = 0.7, 0.3
+AGIRLIKLAR = {"gsr": 0.55, "nabiz": 0.25, "goruntu": 0.20}
 TEPKI_ESIGI = 2.0            # z-skoru: gürültüden belirgin büyük
 MIN_GSR_SAPMA_MV = 3.0       # Gürültü sapması bundan küçük çıkarsa bu kullanılır (sıfıra bölmeyi önler)
 MIN_NABIZ_SAPMA = 1.5        # BPM
@@ -159,8 +163,19 @@ def _yuvarla(x, n=2):
 # Oturum analizi
 # =============================================================================
 
-def oturumu_analiz_et(oturum: dict, kayit_dizini: Path) -> dict:
-    """oturum: veritabanından sorularıyla birlikte (vt.oturum_getir(..., sorularla=True))."""
+def birlesik_skor(zler: dict) -> float | None:
+    """Ölçülebilen sinyallerin z-skorlarının ağırlıklı ortalaması (ağırlıklar yeniden ölçeklenir)."""
+    var = {ad: z for ad, z in zler.items() if z is not None}
+    if not var:
+        return None
+    toplam = sum(AGIRLIKLAR[ad] for ad in var)
+    return sum(AGIRLIKLAR[ad] * z for ad, z in var.items()) / toplam
+
+
+def oturumu_analiz_et(oturum: dict, kayit_dizini: Path, goruntu_z: dict | None = None) -> dict:
+    """oturum: veritabanından sorularıyla birlikte (vt.oturum_getir(..., sorularla=True)).
+    goruntu_z: {soru sırası: görüntü z-skoru}; görüntü işleme kapalıysa None ya da boş."""
+    goruntu_z = goruntu_z or {}
     sorular = sorted(oturum.get("sorular", []), key=lambda s: s["t"])
     if not sorular:
         raise AnalizHatasi("Oturumda hiç soru yok.")
@@ -230,10 +245,14 @@ def oturumu_analiz_et(oturum: dict, kayit_dizini: Path) -> dict:
     for s in sorular:
         s["_gsr_z"] = _z(s["_gsr"], gsr_dagilim)
         s["_nabiz_z"] = _z(s["_nabiz"], nabiz_dagilim)
-        if s["_gsr_z"] is not None and s["_nabiz_z"] is not None:
-            s["_skor"] = GSR_AGIRLIK * s["_gsr_z"] + NABIZ_AGIRLIK * s["_nabiz_z"]
+        s["_goruntu_z"] = goruntu_z.get(s["sira"])
+        if s["_goruntu_z"] is None and goruntu_z:
+            s["_uyarilar"].append("Görüntü ölçülemedi (yüz görünmedi)")
+        # Görüntü yalnızca GSR ya da nabızla birlikte kullanılır; tek başına karar vermez
+        if s["_gsr_z"] is None and s["_nabiz_z"] is None:
+            s["_skor"] = None
         else:
-            s["_skor"] = s["_gsr_z"] if s["_gsr_z"] is not None else s["_nabiz_z"]
+            s["_skor"] = birlesik_skor({"gsr": s["_gsr_z"], "nabiz": s["_nabiz_z"], "goruntu": s["_goruntu_z"]})
 
     # --- 5. Karar ---
     kontrol = [s["_skor"] for s in sorular if s["tur"] == "kontrol" and s["_skor"] is not None]
@@ -278,11 +297,14 @@ def oturumu_analiz_et(oturum: dict, kayit_dizini: Path) -> dict:
         "asil_esigi": _yuvarla(asil_esigi),
         "yalan_orani": _yuvarla(yalan_orani, 3),
         "yalan_skoru": yalan_skoru,
+        "agirliklar": AGIRLIKLAR,
+        "goruntu_kullanildi": any(s["_goruntu_z"] is not None for s in sorular),
         "sorular": [{
             "sira": s["sira"], "tur": s["tur"], "metin": s["metin"], "cevap": s.get("cevap"),
             "t": s["t"], "sure_sn": s.get("sure_sn"),
             "gsr_tepki_mv": _yuvarla(s["_gsr"], 1), "nabiz_tepki_bpm": _yuvarla(s["_nabiz"], 1),
             "gsr_z": _yuvarla(s["_gsr_z"]), "nabiz_z": _yuvarla(s["_nabiz_z"]),
+            "goruntu_z": _yuvarla(s["_goruntu_z"]),
             "skor": _yuvarla(s["_skor"]), "tepki_var": s["_tepki"], "uyarilar": s["_uyarilar"],
         } for s in sorted(sorular, key=lambda s: s["sira"])],
         "uyarilar": uyarilar,

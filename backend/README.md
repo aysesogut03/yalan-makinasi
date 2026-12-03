@@ -83,5 +83,7 @@ Adres değişecekse `backend/.env`'ye `GORUNTU_URL=http://127.0.0.1:8001` yazıl
 | `GET /api/oturumlar/{id}/goruntu` | oturumun görüntü zaman serisi ve soru soru görüntü tepkisi |
 
 Görüntü tepkisi: sorudan 1-10 sn sonraki ortalama ifade skorunun, ilk asıl sorudan önceki
-normal değere göre z-skoru (≥ 1 ise "artış var"). Bu değer `sorular` tablosuna yazılmaz ve
-tepki skoruna (`analiz.py`) katılmaz; puanlamaya nasıl katılacağı ekipçe kararlaştırılmalı.
+normal değere göre z-skoru. Bu z-skoru `analiz.py`'deki soru skoruna katılır:
+`0.55 × GSR z + 0.25 × nabız z + 0.20 × görüntü z`. Ölçülemeyen sinyal çıkarılır ve kalan
+ağırlıklar yeniden ölçeklenir (görüntü kapalıysa eskisi gibi yalnızca GSR ve nabız). Görüntü,
+GSR ve nabız ikisi de yoksa tek başına karar vermez.

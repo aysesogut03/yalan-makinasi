@@ -144,7 +144,7 @@ export const SessionSummary: React.FC = () => {
     if (analiz) return analiz.sorular;
     return (oturum?.sorular ?? []).map((s) => ({
       sira: s.sira, tur: s.tur, metin: s.metin, cevap: s.cevap,
-      gsr_tepki_mv: null, nabiz_tepki_bpm: null, gsr_z: s.gsr_tepki ?? null, nabiz_z: s.nabiz_tepki ?? null,
+      gsr_tepki_mv: null, nabiz_tepki_bpm: null, gsr_z: s.gsr_tepki ?? null, nabiz_z: s.nabiz_tepki ?? null, goruntu_z: null as number | null | undefined,
       skor: s.skor ?? null, tepki_var: s.tepki_var == null ? null : s.tepki_var === 1, uyarilar: [] as string[],
     }));
   }, [analiz, oturum]);
@@ -285,8 +285,13 @@ export const SessionSummary: React.FC = () => {
             </div>
           </div>
           <p className="mt-4 text-[11px] leading-relaxed text-gray-600">
-            50 = asıl sorulara kontrol sorularıyla aynı düzeyde tepki. Yükseldikçe asıl sorulardaki GSR ve nabız
-            tepkisi kontrol sorularınkinden daha güçlü.
+            50 = asıl sorulara kontrol sorularıyla aynı düzeyde tepki. Yükseldikçe asıl sorulardaki tepki kontrol
+            sorularınkinden daha güçlü.{' '}
+            {analiz?.agirliklar
+              ? analiz.goruntu_kullanildi
+                ? `Hesaba katılan: GSR %${Math.round(analiz.agirliklar.gsr * 100)}, nabız %${Math.round(analiz.agirliklar.nabiz * 100)}, görüntü %${Math.round(analiz.agirliklar.goruntu * 100)}.`
+                : 'Bu oturumda görüntü işleme kapalıydı; yalnızca GSR ve nabız kullanıldı.'
+              : ''}
           </p>
         </div>
       </div>
@@ -333,6 +338,7 @@ export const SessionSummary: React.FC = () => {
                   <th className="pb-3 font-bold">Cevap</th>
                   <th className="pb-3 text-right font-bold">GSR tepki</th>
                   <th className="pb-3 text-right font-bold">Nabız</th>
+                  <th className="pb-3 text-right font-bold">Görüntü</th>
                   <th className="pb-3 text-right font-bold">Skor</th>
                   <th className="pb-3 pl-4 font-bold">Sonuç</th>
                 </tr>
@@ -356,6 +362,9 @@ export const SessionSummary: React.FC = () => {
                     <td className="py-3 text-right tabular-nums text-gray-600">
                       {s.nabiz_tepki_bpm != null ? `${s.nabiz_tepki_bpm > 0 ? '+' : ''}${sayi(s.nabiz_tepki_bpm)}` : '--'}
                       <div className="text-[11px] text-gray-400">z {sayi(s.nabiz_z)}</div>
+                    </td>
+                    <td className="py-3 text-right tabular-nums text-gray-600">
+                      {s.goruntu_z != null ? <span className="text-[11px] text-gray-400">z {sayi(s.goruntu_z)}</span> : '--'}
                     </td>
                     <td className="py-3 text-right font-bold tabular-nums text-brand-navy">{sayi(s.skor)}</td>
                     <td className="py-3 pl-4">
