@@ -215,8 +215,93 @@ def adres_adaylari(adres: str) -> list[str]:
     return adaylar
 
 
+class MjpegOkuyucu:
+    """HTTP MJPEG akışını (multipart JPEG) doğrudan okur. OpenCV'nin FFmpeg'i bazı telefon
+    uygulamalarının akışını (ör. iPhone'da DroidCam) açamıyor; tarayıcı açabiliyorsa bu da açar.
+    cv2.VideoCapture gibi read() / release() / isOpened() / set() verir."""
+
+    def __init__(self, adres: str, zaman_asimi: float = 5.0):
+        import urllib.request
+        self.adres = adres
+        self.icerik_turu = None
+        self._kare = None
+        self._sira = 0
+        self._okunan = 0
+        self._kilit = threading.Lock()
+        self._dur = threading.Event()
+        istek = urllib.request.Request(adres, headers={"User-Agent": "Mozilla/5.0 yalan-makinesi"})
+        self._yanit = urllib.request.urlopen(istek, timeout=zaman_asimi)
+        self.icerik_turu = self._yanit.headers.get("Content-Type", "")
+        self._is = threading.Thread(target=self._dongu, daemon=True)
+        self._is.start()
+
+    def _dongu(self):
+        tampon = b""
+        try:
+            while not self._dur.is_set():
+                parca = self._yanit.read(65536)
+                if not parca:
+                    break
+                tampon += parca
+                # Son tam JPEG'i bul (FFD8 ... FFD9); eskileri at, gecikme birikmesin
+                son = tampon.rfind(b"\xff\xd9")
+                if son < 0:
+                    if len(tampon) > 4_000_000:
+                        tampon = b""
+                    continue
+                bas = tampon.rfind(b"\xff\xd8", 0, son)
+                if bas >= 0:
+                    kare = cv2.imdecode(np.frombuffer(tampon[bas:son + 2], np.uint8), cv2.IMREAD_COLOR)
+                    if kare is not None:
+                        with self._kilit:
+                            self._kare, self._sira = kare, self._sira + 1
+                tampon = tampon[son + 2:]
+        except Exception as hata:
+            print("MJPEG akışı kesildi:", hata, flush=True)
+        finally:
+            self._dur.set()
+
+    def isOpened(self):
+        return not self._dur.is_set()
+
+    def read(self, bekle: float = 2.0):
+        bitis = time.time() + bekle
+        while time.time() < bitis:
+            with self._kilit:
+                if self._kare is not None and self._sira != self._okunan:
+                    self._okunan = self._sira
+                    return True, self._kare.copy()
+            if self._dur.is_set():
+                return False, None
+            time.sleep(0.005)
+        return False, None
+
+    def set(self, *_):
+        return False
+
+    def release(self):
+        self._dur.set()
+        try:
+            self._yanit.close()
+        except Exception:
+            pass
+
+
 def adres_ac(adres: str):
-    """Telefon/IP kamera akışını açar; her denemenin sonucunu yazar."""
+    """Telefon/IP kamera akışını açar; her denemenin sonucunu yazar. Önce doğrudan MJPEG okuyucu
+    (tek, hafif bağlantı), olmazsa OpenCV'nin FFmpeg'i denenir."""
+    for aday in adres_adaylari(adres):
+        if aday.startswith("http"):
+            try:
+                okuyucu = MjpegOkuyucu(aday)
+                ok, _ = okuyucu.read(bekle=5.0)
+                if ok:
+                    print(f"  {aday} (MJPEG): AÇILDI  [{okuyucu.icerik_turu}]")
+                    return okuyucu
+                print(f"  {aday} (MJPEG): bağlandı ama JPEG gelmedi  [İçerik türü: {okuyucu.icerik_turu}]")
+                okuyucu.release()
+            except Exception as hata:
+                print(f"  {aday} (MJPEG): {hata}")
     # Adres için OpenCV zaten FFmpeg kullanır; ikinci bir arka uç aynı bağlantıyı bir kez daha açıp
     # tek bağlantı kabul eden uygulamaları (DroidCam) meşgul bırakıyordu.
     for aday in adres_adaylari(adres):
