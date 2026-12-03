@@ -297,7 +297,11 @@ export const SettingsPage: React.FC = () => {
                 : sistem.esp32.canli ? <Durum iyi metin={sistem.esp32.sahte ? 'Sahte ESP32 veri gönderiyor' : 'Veri geliyor'} />
                 : <Durum iyi={false} metin="Veri gelmiyor" />
             }
-            detay={sistem?.esp32.canli ? `Kaynak: ${sistem.esp32.kaynak}` : 'Kart takılı mı ve doğru portla mı başlatıldı?'}
+            detay={
+              sistem?.esp32.canli ? `Kaynak: ${sistem.esp32.kaynak}`
+                : sistem?.esp32.hata ? `${sistem.esp32.hata}. Birkaç saniyede bir yeniden deneniyor.${sistem.seri_portlar?.length ? ` Portlar: ${sistem.seri_portlar.map((p) => p.ad).join(', ')}` : ''}`
+                : 'Veri hattı çalışmıyor. Sistemi python baslat.py ile başlatın.'
+            }
           />
           <DurumKarti
             ikon={<Camera size={14} />}

@@ -150,7 +150,8 @@ def parcalari_hazirla(argumanlar: argparse.Namespace) -> tuple[list[Parca], str 
         adres = argumanlar.adres
     else:
         parcalar.append(Parca("sahte ESP32", [str(ortam_python(veri_hatti)), "-m", "simulator"], veri_hatti, 7600))
-    okuyucu = [str(ortam_python(veri_hatti)), "-m", "okuyucu"] + (["--adres", adres] if adres else [])
+    # Kart takılı değilse ya da kablo çıkarsa veri hattı kapanmaz, yeniden dener; sistemin geri kalanı çalışır
+    okuyucu = [str(ortam_python(veri_hatti)), "-m", "okuyucu", "--yeniden-dene"] + (["--adres", adres] if adres else [])
     if argumanlar.sessiz:
         okuyucu.append("--sessiz")
     parcalar.append(Parca("veri hattı", okuyucu, veri_hatti, 8765, bekleme_s=20))

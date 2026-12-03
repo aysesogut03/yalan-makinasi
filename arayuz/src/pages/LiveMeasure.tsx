@@ -29,7 +29,7 @@ export const LiveMeasure: React.FC<LiveMeasureProps> = ({ onDurum, onGoToVision 
       .then((o) => setAktif(o))
       .catch(() => setAktifYok(true));
   }, []);
-  const { data: rawStream, status, clear } = useOlcumStream(running);
+  const { data: rawStream, status, clear, esp32Hata, portlar } = useOlcumStream(running);
 
   // Gelen canlı veriyi güvenli formata dönüştürme
   const dataStream = useMemo(() => {
@@ -189,11 +189,18 @@ export const LiveMeasure: React.FC<LiveMeasureProps> = ({ onDurum, onGoToVision 
         </div>
       ) : null}
 
-      {running && !last && (
+      {running && !last && esp32Hata && (
+        <div className="rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs font-medium text-rose-700">
+          <b>ESP32 bağlı değil:</b> {esp32Hata}. Sistem birkaç saniyede bir yeniden deniyor; kart takılınca ölçüm kendiliğinden başlar.
+          {portlar.length > 0 && <> Bu bilgisayardaki portlar: <b>{portlar.join(', ')}</b> (Ayarlar'dan doğru portla başlatma komutunu alabilirsiniz).</>}
+        </div>
+      )}
+
+      {running && !last && !esp32Hata && (
         <div className="rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs font-medium text-amber-800">
           {status === 'bagli'
             ? 'Veri hattına bağlandı. Biyosinyal verileri aktarılıyor…'
-            : 'Veri hattından canlı kayıt bekleniyor… Okuyucu çalışıyor mu? (veri_hatti: .venv/bin/python -m okuyucu)'}
+            : 'Veri hattından canlı kayıt bekleniyor… Sistem python baslat.py ile mi başlatıldı?'}
         </div>
       )}
 

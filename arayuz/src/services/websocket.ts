@@ -14,6 +14,9 @@ const MAX_NOKTA = 120;
 export function useOlcumStream(active: boolean = true) {
   const [data, setData] = useState<OlcumData[]>([]);
   const [status, setStatus] = useState<BaglantiDurumu>('kapali');
+  // Veri hattı karta bağlanamıyorsa nedeni (ör. "COM3 bulunamadı") ve bilgisayardaki portlar
+  const [esp32Hata, setEsp32Hata] = useState<string | null>(null);
+  const [portlar, setPortlar] = useState<string[]>([]);
 
   useEffect(() => {
     if (!active) return;
@@ -29,9 +32,12 @@ export function useOlcumStream(active: boolean = true) {
           const m = JSON.parse(e.data);
           if (m.durum === 'veri_yok') {
             setStatus('baglaniyor');
+            setEsp32Hata(typeof m.esp32_hata === 'string' ? m.esp32_hata : null);
+            setPortlar(Array.isArray(m.portlar) ? m.portlar : []);
             return;
           }
           setStatus('bagli');
+          setEsp32Hata(null);
           if (typeof m.gsr !== 'number') return;
           const sayiYaDaNull = (v: unknown) => (typeof v === 'number' ? v : null);
           const nokta: OlcumData = {
@@ -60,5 +66,5 @@ export function useOlcumStream(active: boolean = true) {
   }, [active]);
 
   const clear = useCallback(() => setData([]), []);
-  return { data, status, clear };
+  return { data, status, clear, esp32Hata, portlar };
 }

@@ -72,6 +72,18 @@ def _oturum_sirasinda_yazilan_klasor(baslangic: float):
     return None
 
 
+def esp32_baglanti_durumu() -> dict:
+    """Veri hattının yazdığı kayitlar/baglanti.json: kart bağlı değilse nedeni ve portlar.
+    Veri hattı bağlanamadığı sürece dosyayı 3 sn'de bir yeniler; eskiyse veri hattı kapalıdır."""
+    try:
+        d = json.loads((KAYIT_DIZINI / "baglanti.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {"hata": None, "portlar": [], "adres": None}
+    taze = time.time() - float(d.get("t") or 0) < 10
+    hata = d.get("hata") if taze and not d.get("bagli") else None
+    return {"hata": hata, "portlar": d.get("portlar") or [], "adres": d.get("adres")}
+
+
 def _oturum_veya_404(kayit_id: str, sorularla: bool = False):
     oturum = vt.oturum_getir(kayit_id=kayit_id, sorularla=sorularla)
     if oturum is None:
@@ -331,7 +343,8 @@ async def websocket_endpoint(websocket: WebSocket):
             guncel = en_guncel_oturum()
             if guncel is None or not canli_mi(guncel):
                 klasor, okuyucu = None, None
-                await websocket.send_json({"durum": "veri_yok"})
+                b = esp32_baglanti_durumu()
+                await websocket.send_json({"durum": "veri_yok", "esp32_hata": b["hata"], "portlar": b["portlar"]})
             else:
                 if guncel != klasor:
                     klasor, okuyucu = guncel, CanliOkuyucu(guncel)
@@ -401,6 +414,7 @@ def sistem_durumu():
     klasor = en_guncel_oturum()
     canli = klasor is not None and canli_mi(klasor)
     kaynak = oturum_meta(klasor).get("kaynak") if canli else None
+    baglanti = esp32_baglanti_durumu()
     klasorler = oturum_klasorleri()
     g = goruntu_istemcisi.durum()
     return {
@@ -408,8 +422,9 @@ def sistem_durumu():
                        "katilimci": len(vt.katilimcilari_listele()), "oturum": len(vt.oturumlari_listele())},
         "esp32": {"canli": canli, "kaynak": kaynak,
                   "sahte": bool(kaynak and kaynak.startswith("socket://")),
-                  "klasor": klasor.name if canli else None},
-        "seri_portlar": _seri_portlar(),
+                  "klasor": klasor.name if canli else None,
+                  "hata": None if canli else baglanti["hata"], "adres": baglanti["adres"]},
+        "seri_portlar": _seri_portlar() or [{"ad": p, "aciklama": ""} for p in baglanti["portlar"]],
         "goruntu": {"bagli": g["bagli"], "sunucu_acik": g.get("sunucu_acik"), "hata": g.get("hata"),
                     "adres": g["adres"], "fps": (g["son"] or {}).get("fps") if g["son"] else None},
         "kayitlar": {"dizin": str(KAYIT_DIZINI), "sayi": len(klasorler),
