@@ -25,7 +25,8 @@ EVENT_TR = {
 GAZE_TR = {"merkez": "Merkez", "sag": "Sağ", "sol": "Sol",
            "yukari": "Yukarı", "asagi": "Aşağı"}
 REGION_TR = {"agiz": "Ağız", "burun": "Burun", "goz": "Göz", "cene": "Çene",
-             "alin": "Alın", "yanak": "Yanak"}
+             "alin": "Alın", "yanak": "Yanak", "kulak": "Kulak", "sac": "Saç",
+             "boyun": "Boyun"}
 HEAD_TR = {"evet": "Evet (onay)", "hayir": "Hayır (sallama)"}
 
 X0, Y0, W = 10, 10, 292
@@ -76,10 +77,10 @@ def _rows(snap):
     rows.append(("metric", "Son ifade", EVENT_TR.get(v["last_event"], dash), None, None))
     rows.append(("metric", "Hareket", f"{v['motion']:.2f}", min(v["motion"], 1.0), None))
     if v["face_touch"]:
-        rows.append(("metric", "Yüze dokunma",
+        rows.append(("metric", "Dokunma",
                      f"● {REGION_TR.get(v['touch_region'], '')}", None, BAD))
     else:
-        rows.append(("metric", "Yüze dokunma", str(v["touch_count"]),
+        rows.append(("metric", "Dokunma", str(v["touch_count"]),
                      v["touch_count"] / 3, None))
     rows.append(("metric", "Baş hareketi", HEAD_TR.get(v["head_gesture"], dash), None, None))
     rows.append(("section", "SENSÖRLER (ESP32)"))
@@ -94,6 +95,25 @@ def _rows(snap):
 def _height(rows):
     return (H_HEADER + H_STATUS
             + sum(H_SECTION if r[0] == "section" else H_ROW for r in rows) + 8)
+
+
+def draw_touch_label(frame, xy, region, scale=1.0):
+    """Dokunan parmak ucunun yanında küçük, yarı saydam bölge etiketi ("● Kulak")."""
+    text = f"● {REGION_TR.get(region, region)}"
+    f = _font(max(1, round(14 * scale)), True)
+    tw = int(ImageDraw.Draw(Image.new("RGB", (1, 1))).textlength(text, font=f))
+    pad, h = int(8 * scale), int(24 * scale)
+    w = tw + 2 * pad
+    fh, fw = frame.shape[:2]
+    x0 = int(min(max(xy[0] + 12 * scale, 0), fw - w))      # parmağın sağ üstü, ekran içinde
+    y0 = int(min(max(xy[1] - h - 8 * scale, 0), fh - h))
+    roi = Image.fromarray(cv2.cvtColor(frame[y0:y0 + h, x0:x0 + w], cv2.COLOR_BGR2RGB)).convert("RGBA")
+    ov = Image.new("RGBA", roi.size, (0, 0, 0, 0))
+    d = ImageDraw.Draw(ov)
+    d.rounded_rectangle((0, 0, w - 1, h - 1), radius=h // 2, fill=(12, 15, 21, 200))
+    d.text((pad, (h - f.size) / 2 - scale), text, font=f, fill=BAD + (255,))
+    out = Image.alpha_composite(roi, ov).convert("RGB")
+    frame[y0:y0 + h, x0:x0 + w] = cv2.cvtColor(np.array(out), cv2.COLOR_RGB2BGR)
 
 
 def draw_banner(frame, st, scale, x0, y1, width):

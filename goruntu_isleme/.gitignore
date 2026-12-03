@@ -10,3 +10,6 @@ model_*.json
 .venv/
 __pycache__/
 *.log
+
+# Telefon (tarayıcı) için kendinden imzalı sertifika ve ÖZEL ANAHTAR: asla commit etme
+sertifika/

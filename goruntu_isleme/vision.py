@@ -24,10 +24,39 @@ FINGERTIPS = [4, 8, 12, 16, 20]
 # yüze dokunma bölgeleri: (ad, face-mesh indeksi)
 TOUCH_POINTS = [("agiz", 13), ("burun", 1), ("goz", 159), ("goz", 386),
                 ("cene", 152), ("alin", 10), ("yanak", 50), ("yanak", 280)]
+FACE_RADIUS = 0.3       # yüz noktalarında dokunma yarıçapı (yüz genişliği cinsinden)
+# Yüz ovali: kulak/saç/boyun yalnızca bu sınırın DIŞINDAKİ parmak uçlarına verilir
+OVAL_IDX = sorted({i for e in mp.solutions.face_mesh.FACEMESH_FACE_OVAL for i in e})
+OUTER_MAX = 0.6         # ovalin en fazla bu kadar dışı (yüz genişliği) dokunma sayılır
+NECK_MARGIN = 0.12      # çenenin bu kadar altına kadar hâlâ "çene" (alttan çeneye dokunma)
+EAR_FROM, HAIR_FROM = 0.3, 0.8   # ovalin dışında, çeneden yükseklik (yüz boyu): kulak, saç
 
 
 def _d(a, b):
     return float(np.hypot(a[0] - b[0], a[1] - b[1]))
+
+
+def tip_region(tip, p, fw, oval):
+    """Bir parmak ucunun dokunduğu bölge: (bölge, skor) ya da None. Düşük skor = daha yakın.
+
+    Ovalin içi yalnızca yüz bölgelerine aittir; böylece yanağa dokunma kulak, çeneye
+    dokunma boyun sayılmaz. Ovalin dışında bölge, ucun yüz eksenindeki yüksekliğine göre
+    seçilir (baş eğilince eksen de döner).
+    """
+    dist = cv2.pointPolygonTest(oval, (float(tip[0]), float(tip[1])), True) / fw  # + içeride
+    if dist < -OUTER_MAX:
+        return None
+    if dist < 0:
+        up = p[10] - p[152]
+        y = float(np.dot(tip - p[152], up) / np.dot(up, up))   # 0 = çene, 1 = alın
+        if y >= HAIR_FROM:
+            return "sac", 0.5
+        if y >= EAR_FROM:
+            return "kulak", 0.5
+        if dist < -NECK_MARGIN:
+            return "boyun", 0.5
+    score, name = min((_d(tip, p[i]) / fw / FACE_RADIUS, n) for n, i in TOUCH_POINTS)
+    return (name, score) if score < 1.0 else None
 
 
 def _ear(p, idx):
@@ -104,6 +133,7 @@ class VisionAnalyzer:
         self.touch_since = None
         self.touch_counted = False
         self.touch_events = deque()     # (zaman, bölge)
+        self.touch_tip = None           # dokunan parmak ucu (ekranda etiket için)
         # baş hareketi (evet/hayır)
         self.head_hist = deque()
         self.head_events = deque()      # (zaman, "evet"/"hayir")
@@ -203,14 +233,15 @@ class VisionAnalyzer:
         return p
 
     def _hands(self, rgb, w, h, t):
-        """Parmak uçları yüzdeki bir bölgeye yaklaştıysa 'yüze dokunma' sayılır."""
+        """Parmak uçları yüz, kulak, saç ya da boyundaki bir hedefe yaklaştıysa dokunma sayılır."""
         res = self.hands.process(rgb)
         self.hand_pts = []
         self.rejected_hands = []        # filtrenin elediği adaylar (hata ayıklama için)
         touching = None
         ref = self.last if self.last and t - self.last[2] < 3.0 else None
+        self.touch_tip = None
+        votes = {}                      # bölge -> [parmak ucu sayısı, en iyi skor, o uç]
         if res.multi_hand_landmarks:
-            best = (1e9, None)
             for hl in res.multi_hand_landmarks:
                 hp = np.array([(l.x * w, l.y * h) for l in hl.landmark])
                 if ref is None:
@@ -221,17 +252,21 @@ class VisionAnalyzer:
                     self.rejected_hands.append(hp)
                     continue
                 self.hand_pts.append(hp)
-                for name, idx in TOUCH_POINTS:
-                    for tip in FINGERTIPS:
-                        d = _d(hp[tip], p[idx]) / fw
-                        if d < best[0]:
-                            best = (d, name)
-            if ref is not None and best[0] < 0.3:
-                touching = best[1]
+                oval = cv2.convexHull(p[OVAL_IDX].astype(np.float32))
+                for tip in FINGERTIPS:             # her parmak ucu bir bölgeye oy verir
+                    r = tip_region(hp[tip], p, fw, oval)
+                    if r:
+                        v = votes.setdefault(r[0], [0, 1e9, None])
+                        v[0] += 1
+                        if r[1] < v[1]:
+                            v[1], v[2] = r[1], hp[tip]
+            if votes:                   # en çok oy; eşitlikte en yakın
+                touching = min(votes, key=lambda n: (-votes[n][0], votes[n][1]))
+                self.touch_tip = votes[touching][2]
         # kısa parlamalar el sayılmasın: en az 6 ardışık karede (~0.2 sn) görünmeli
         self.hand_streak = self.hand_streak + 1 if self.hand_pts else 0
         if self.hand_streak < 6:
-            self.hand_pts, touching = [], None
+            self.hand_pts, touching, self.touch_tip = [], None, None
         self.touch_now = touching
         if touching:
             if self.touch_since is None:
@@ -263,8 +298,8 @@ class VisionAnalyzer:
             return True
         cx, cy = hp.mean(axis=0)
         face_c = p[[1, 10, 152, 234, 454]].mean(axis=0)
-        if np.hypot(cx - face_c[0], cy - face_c[1]) > 1.5 * fw:
-            return True              # yüzden uzak el (kucakta vb.): dokunma için anlamsız
+        if np.hypot(cx - face_c[0], cy - face_c[1]) > 2.0 * fw:
+            return True              # yüzden uzak el (kucakta vb.); saç/boyundaki el bu sınırın içinde
         x0, x1 = sorted((p[234][0], p[454][0]))
         y0, y1 = sorted((p[10][1], p[152][1]))
         return x0 < cx < x1 and y0 < cy < y1 and size < 0.9 * fw

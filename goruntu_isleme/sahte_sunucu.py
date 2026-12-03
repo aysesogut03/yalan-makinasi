@@ -72,7 +72,7 @@ class Sahte:
                 "last_event": None,
                 "face_touch": touch,
                 "touch_count": 1 if touch else 0,
-                "touch_region": random.choice(["agiz", "burun", "cene"]) if touch else None,
+                "touch_region": random.choice(["agiz", "burun", "cene", "kulak", "sac", "boyun"]) if touch else None,
                 "head_events": 1 if gesture else 0,
                 "head_gesture": gesture,
                 "motion": round(self.motion, 3),

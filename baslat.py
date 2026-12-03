@@ -14,6 +14,7 @@
 #     python3 baslat.py --adres COM3       gerçek ESP32 ile (macOS: /dev/cu.usbserial-0001)
 #     python3 baslat.py --goruntu          görüntü işlemeyi de açar (Windows, 8001 kapısı)
 #     python3 baslat.py --goruntu --kamera 1   başka kamera (telefon: DroidCam/Iriun) ya da --kamera http://…/video
+#     python3 baslat.py --goruntu --kamera tarayici   telefonun tarayıcısı kamera olur (uygulamasız; adres ekrana yazılır)
 #     python3 baslat.py --kameralar        kameraları listeler (telefon kamerasının numarasını bulmak için)
 #     python3 baslat.py --sahte-goruntu    kamerasız sahte görüntü sunucusu (her işletim sistemi, 8001)
 #   Windows'ta "python3" yerine "python" yazılır.
@@ -270,8 +271,8 @@ def main(argv: list[str] | None = None) -> int:
     kaynak.add_argument("--adres", help="gerçek ESP32'nin seri portu (COM3, /dev/cu.usbserial-0001)")
     goruntu = komut_satiri.add_mutually_exclusive_group()
     goruntu.add_argument("--goruntu", action="store_true", help="görüntü işlemeyi de aç (Windows, 8001 kapısı)")
-    komut_satiri.add_argument("--kamera", help="görüntü için kamera numarası (0, 1, 2…) ya da telefon kamerası "
-                              "adresi (http://192.168.1.50:8080/video)")
+    komut_satiri.add_argument("--kamera", help="görüntü için kamera numarası (0, 1, 2…), 'tarayici' (telefonun tarayıcısı, "
+                              "uygulamasız) ya da telefon kamerası adresi (http://192.168.1.50:8080/video)")
     komut_satiri.add_argument("--arka", choices=["dshow", "msmf", "any"],
                               help="kamera arka ucunu zorla (--kameralar hangisinin çalıştığını gösterir)")
     goruntu.add_argument("--sahte-goruntu", action="store_true",

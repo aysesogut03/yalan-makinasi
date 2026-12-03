@@ -103,6 +103,7 @@ export const BAKIS_ETIKET: Record<string, string> = {
 };
 export const BOLGE_ETIKET: Record<string, string> = {
   agiz: 'ağız', burun: 'burun', goz: 'göz', cene: 'çene', alin: 'alın', yanak: 'yanak',
+  kulak: 'kulak', sac: 'saç', boyun: 'boyun',
 };
 
 const WS_URL = 'ws://localhost:8000/ws/goruntu';

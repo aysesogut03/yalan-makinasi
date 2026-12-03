@@ -31,7 +31,8 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 
 from guided import Guided
-from hud import draw_banner, draw_panel
+import phone
+from hud import draw_banner, draw_panel, draw_touch_label
 from features import FEATURES
 from vision import FINGERTIPS, VisionAnalyzer
 
@@ -178,6 +179,9 @@ def render(frame, pts, snap, cw, ch, banner=None, panel=True):
             cv2.line(disp, tuple(hxy[a]), tuple(hxy[b]), color, th)
         for tip in FINGERTIPS:
             cv2.circle(disp, tuple(hxy[tip]), 3 + th, color, -1)
+    if analyzer.touch_now and analyzer.touch_tip is not None:   # dokunulan bölgenin adı
+        draw_touch_label(disp, analyzer.touch_tip * s, analyzer.touch_now,
+                         scale=min(max(dh / 720, 1.0), 1.4))
     canvas = np.zeros((ch, cw, 3), np.uint8)     # pencereye ortala, 1:1 göster
     ox, oy = (cw - dw) // 2, (ch - dh) // 2
     canvas[oy:oy + dh, ox:ox + dw] = disp
@@ -409,9 +413,12 @@ def main():
     global latest
     ap = argparse.ArgumentParser()
     ap.add_argument("--camera", default="0",
-                    help="kamera numarası (0, 1, 2…) ya da telefon kamerası adresi "
+                    help="kamera numarası (0, 1, 2…), 'tarayici' (telefonun tarayıcısı, uygulamasız) "
+                         "ya da telefon kamerası adresi "
                          "(örn http://192.168.1.50:8080/video). DroidCam/Iriun gibi uygulamalar "
                          "Windows'ta normal kamera gibi görünür: numarasını deneyin (1, 2…)")
+    ap.add_argument("--phone-port", type=int, default=8443,
+                    help="--camera tarayici için telefonun bağlandığı HTTPS portu (8443)")
     ap.add_argument("--port", type=int, default=8001)
     ap.add_argument("--list-cameras", action="store_true", help="kameraları listele ve çık")
     ap.add_argument("--backend", choices=sorted(ARKA_UCLAR), default=None,
@@ -452,12 +459,21 @@ def main():
                                            log_level="warning"))
     threading.Thread(target=server.run, daemon=True).start()
 
-    adres_mi = not args.camera.strip().isdigit()
+    tarayici = args.camera.strip() == "tarayici"
+    adres_mi = not tarayici and not args.camera.strip().isdigit()
+    tarayici_kamera = None
+    if tarayici:                                 # telefon sayfayı açınca kareler gelmeye başlar
+        tarayici_kamera = phone.BrowserCamera()
+        url = phone.start(tarayici_kamera, args.phone_port)
+        print(f"\nTelefonda (aynı Wi-Fi) şu adresi açın:\n  {url}\n"
+              "İlk açılışta 'bağlantı gizli değil' uyarısı çıkar: Gelişmiş > Devam et.\n", flush=True)
 
     def kamerayi_ac():
         """Kamera açılana kadar dener. Açılmazsa süreç kapanmaz: hata /latest'te ve arayüzde görünür,
         sistemin geri kalanı (backend, veri hattı) çalışmaya devam eder."""
         global latest
+        if tarayici:
+            return tarayici_kamera
         deneme = 0
         while True:
             deneme += 1
@@ -514,7 +530,12 @@ def main():
     while True:
         ok, frame = cap.read()
         if not ok:
-            time.sleep(0.01)             # kamera kesilirse işlemciyi kilitleme
+            if args.no_preview:
+                time.sleep(0.01)         # kamera kesilirse işlemciyi kilitleme
+            elif cv2.waitKey(10) & 0xFF == ord("q"):
+                break                    # kare beklerken pencere "yanıt vermiyor"a düşmesin
+            if tarayici:                 # telefon sayfası kapalı: yeniden açılacak kamera yok
+                continue
             if time.time() - son_kare > 5:     # telefon bağlantısı koptu: yeniden aç
                 print("Kameradan 5 sn görüntü gelmedi; yeniden bağlanılıyor…", flush=True)
                 cap.release()

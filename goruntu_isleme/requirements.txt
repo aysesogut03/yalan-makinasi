@@ -4,9 +4,11 @@
 #   Python 3.13 ve üstü için wheel'i yok: baslat.py --kur Windows'ta "py -3.12" ile kurar.
 # numpy 1.26: mediapipe 0.10.21 numpy<2 istiyor.
 # OpenCV 4.10 şart: pip'teki OpenCV 5.0 sürümü kamerayı indeksle açamıyor.
+# cryptography: telefonun tarayıcısı (--camera tarayici) için kendinden imzalı HTTPS sertifikası.
 mediapipe==0.10.21
 opencv-contrib-python==4.10.0.84
 numpy==1.26.4
 pillow==13.0.0
 fastapi==0.143.5
 uvicorn[standard]==0.54.0
+cryptography==51.0.0
