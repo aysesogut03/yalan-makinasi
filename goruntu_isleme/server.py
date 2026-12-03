@@ -236,17 +236,27 @@ def kamera_ac(numara: int, arka: str | None = None):
     """Kamerayı açar: DirectShow, Media Foundation ve varsayılan arka uç, farklı ayarlarla denenir.
     Düz renk (ör. yeşil) kare veren deneme geçersiz sayılır. arka verilirse yalnızca o arka uç."""
     arkalar = [ARKA_UCLAR[arka]] if arka else [cv2.CAP_DSHOW, cv2.CAP_MSMF, cv2.CAP_ANY]
+    yedek = None        # hiçbiri "iyi" görüntü vermezse ilk açılan kullanılır (ör. çok karanlık oda)
     for arka_uc in arkalar:
         for ad, boyut, fourcc in AYARLAR:
             cap, durum = kamera_dene(numara, arka_uc, boyut, fourcc)
             if durum == "ok":
                 print(f"  kamera {numara}: {ARKA_ADLARI[arka_uc]}, {ad} ile açıldı", flush=True)
+                if yedek:
+                    yedek[0].release()
                 return cap, arka_uc
             if durum == "duz":
-                print(f"  kamera {numara}: {ARKA_ADLARI[arka_uc]}, {ad}: düz renk görüntü (boş), geçildi", flush=True)
-                cap.release()
+                print(f"  kamera {numara}: {ARKA_ADLARI[arka_uc]}, {ad}: düz renk görüntü, başka yol deneniyor", flush=True)
+                if yedek is None:
+                    yedek = (cap, arka_uc)
+                else:
+                    cap.release()
             elif ad == "ayarsız":
                 break                            # bu arka uçta hiç açılmıyor; ayarları deneme
+    if yedek:
+        print(f"  kamera {numara}: yalnızca düz/karanlık görüntü alındı; yine de {ARKA_ADLARI[yedek[1]]} ile açılıyor"
+              " (oda karanlıksa ışığı açın)", flush=True)
+        return yedek
     return None, None
 
 
