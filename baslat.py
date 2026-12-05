@@ -188,6 +188,15 @@ def eksikleri_bul(parcalar: list[Parca]) -> list[str]:
     return eksik
 
 
+def ortak_veritabani_var_mi() -> bool:
+    """backend/.env'de DATABASE_URL tanımlı mı (yoksa backend yerel SQLite'a yazar)."""
+    try:
+        satirlar = (KOK / "backend" / ".env").read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return False
+    return any(s.strip().startswith("DATABASE_URL=") and s.split("=", 1)[1].strip() for s in satirlar)
+
+
 KOMUT = "python baslat.py" if WINDOWS else "python3 baslat.py"   # kullanıcıya gösterilen komut
 
 # Görüntü işleme mediapipe 0.10.21'e bağlı; o sürümün Python 3.13+ için paketi yok.
@@ -299,6 +308,11 @@ def main(argv: list[str] | None = None) -> int:
     if eksik:
         print("Kurulum eksik:\n  - " + "\n  - ".join(eksik) + "\nÖnce şunu çalıştırın: " + KOMUT + " --kur" + (" --goruntu" if argumanlar.goruntu else ""))
         return 1
+    if not ortak_veritabani_var_mi():
+        print("UYARI: backend/.env içinde DATABASE_URL yok. Katılımcılar ve ölçümler ekibin ortak\n"
+              "veri tabanına DEĞİL, yalnızca bu bilgisayardaki SQLite dosyasına yazılacak; ekip\n"
+              "bunları göremez. Bağlantı adresini proje sahibinden isteyip backend/.env dosyasına\n"
+              "koyun (ayrıntı: backend/README.md). İnternetsiz deneme yapıyorsanız devam edebilirsiniz.")
     dolu = [f"{p.kapi} ({p.ad})" for p in parcalar if kapi_acik_mi(p.kapi)]
     if dolu:
         print("Bu kapılar başka bir program tarafından kullanılıyor: " + ", ".join(dolu)

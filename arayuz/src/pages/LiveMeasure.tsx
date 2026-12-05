@@ -1,11 +1,27 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Play, Square, Activity, Droplets, HeartPulse, UserRound } from 'lucide-react';
 import { SensorCard } from '../components/SensorCard';
 import { LiveChart } from '../components/LiveChart';
 import { SoruPaneli } from '../components/SoruPaneli';
 import { GoruntuCanliKart } from '../components/GoruntuCanliKart';
+import { KalibrasyonKarti } from '../components/KalibrasyonKarti';
+import { KalibrasyonSonucu } from '../components/KalibrasyonSonucu';
 import { BaglantiDurumu, useOlcumStream } from '../services/websocket';
-import { sessionService, Katilimci, OturumDetay } from '../services/api';
+import { participantService, sessionService, Katilimci, KameraAcilis, NormalDegerler, OturumDetay } from '../services/api';
+import { bekleyenOlcum, bekleyenOlcumuAc } from '../services/soruPlani';
+import { useKalibrasyon } from '../services/kalibrasyon';
+import { useAyarlar } from '../services/ayarlar';
+
+const VARSAYILAN_KALIBRASYON_SN = 60;
+
+const normalOturumdan = (o: OturumDetay): NormalDegerler => ({
+  dinlenme_sn: o.kalibrasyon_bas && o.kalibrasyon_son ? o.kalibrasyon_son - o.kalibrasyon_bas : 0,
+  normal_gsr: o.normal_gsr, normal_gsr_std: o.normal_gsr_std,
+  normal_bpm: o.normal_bpm, normal_bpm_std: o.normal_bpm_std,
+});
+
+const normalYazi = (v: number | null | undefined, std: number | null | undefined, birim: string) =>
+  v == null ? '--' : `${Math.round(v)}${std != null ? ` ±${Math.round(std)}` : ''} ${birim}`;
 
 interface LiveMeasureProps {
   onDurum?: (durum: BaglantiDurumu) => void;
@@ -18,15 +34,34 @@ export const LiveMeasure: React.FC<LiveMeasureProps> = ({ onDurum, onGoToVision 
   const [kayitMesaji, setKayitMesaji] = useState('');
   // Ölçülen kişi: aktif oturumun katılımcısı (sayfa yenilense de backend'den alınır)
   const [aktif, setAktif] = useState<(OturumDetay & { katilimci: Katilimci | null }) | null>(null);
+  // "Ölçümü Başlat"ı bekleyen hazırlık (Yeni Oturum / Katılımcılar'dan): oturum henüz açılmadı
+  const [bekleyenKisi, setBekleyenKisi] = useState<Katilimci | null>(null);
   const [aktifYok, setAktifYok] = useState(false);
+  const [baslatHatasi, setBaslatHatasi] = useState('');
+  const [baslatiliyor, setBaslatiliyor] = useState(false);
+  const [kameraAcilis, setKameraAcilis] = useState<KameraAcilis | null>(null);
+  const [kalibrasyonHatasi, setKalibrasyonHatasi] = useState('');
+  const [normal, setNormal] = useState<NormalDegerler | null>(null);   // kalibrasyondan: kişinin ortalaması
+  // Kalibrasyon süresi dolunca ortalamaları gösteren pencere (kaç sn'lik ölçümden)
+  const [sonucPenceresi, setSonucPenceresi] = useState<number | null>(null);
   useEffect(() => {
     const kayitId = sessionStorage.getItem('aktifOturumId');
-    if (!kayitId) {
+    if (kayitId) {
+      sessionService.getActiveSession(kayitId)
+        .then((o) => {
+          setAktif(o);
+          if (o.normal_gsr != null || o.normal_bpm != null) setNormal(normalOturumdan(o));
+        })
+        .catch(() => setAktifYok(true));
+      return;
+    }
+    const bekleyen = bekleyenOlcum();
+    if (!bekleyen) {
       setAktifYok(true);
       return;
     }
-    sessionService.getActiveSession(kayitId)
-      .then((o) => setAktif(o))
+    participantService.get(bekleyen.katilimci_id)
+      .then((k) => setBekleyenKisi(k))
       .catch(() => setAktifYok(true));
   }, []);
   const { data: rawStream, status, clear, esp32Hata, portlar } = useOlcumStream(running);
@@ -38,6 +73,8 @@ export const LiveMeasure: React.FC<LiveMeasureProps> = ({ onDurum, onGoToVision 
       timestamp: d?.timestamp || Date.now(),
       heartRate: typeof d?.heartRate === 'number' ? d.heartRate : null,
       gsr: Number(d?.gsr ?? 0),
+      elektrot: typeof d?.elektrot === 'boolean' ? d.elektrot : null,
+      alinma: Number(d?.alinma ?? 0),
     }));
   }, [rawStream]);
 
@@ -54,6 +91,24 @@ export const LiveMeasure: React.FC<LiveMeasureProps> = ({ onDurum, onGoToVision 
   }, [running]);
 
   const last = dataStream[dataStream.length - 1];
+
+  // Kalibrasyon: süre yalnızca elektrotlar takılı ve nabız alınırken işler (services/kalibrasyon.ts)
+  const ayarlar = useAyarlar();
+  const kalibrasyonBitti = useCallback((sureSn: number) => {
+    const kayitId = sessionStorage.getItem('aktifOturumId');
+    if (!kayitId) return;
+    setSonucPenceresi(sureSn);
+    sessionService.saveCalibration(kayitId, sureSn).then((r) => {
+      if (r.normal) setNormal(r.normal);
+      else setKalibrasyonHatasi('Normal değerler hesaplanamadı: bu oturuma bağlı ölçüm kaydı bulunamadı.');
+    }).catch((err) => {
+      console.error('Kalibrasyon kaydedilemedi:', err);
+      setKalibrasyonHatasi('Kalibrasyon aralığı kaydedilemedi; analiz ilk sorudan önceki bütün süreyi kullanacak.');
+    });
+  }, []);
+  const kalibrasyon = useKalibrasyon(
+    running, last, status === 'bagli', ayarlar?.olcum.kalibrasyon_sn ?? VARSAYILAN_KALIBRASYON_SN, kalibrasyonBitti,
+  );
 
   const kartDurumu = !running
     ? 'Beklemede'
@@ -117,15 +172,70 @@ export const LiveMeasure: React.FC<LiveMeasureProps> = ({ onDurum, onGoToVision 
     }
   };
 
+  // Başlat: bekleyen hazırlık varsa oturum şimdi açılır, kamera açılır ve kalibrasyon başlar
+  const baslat = async () => {
+    setBaslatHatasi('');
+    setKalibrasyonHatasi('');
+    setNormal(null);
+    setSonucPenceresi(null);
+    setBaslatiliyor(true);
+    try {
+      let kayitId = sessionStorage.getItem('aktifOturumId');
+      if (!kayitId && bekleyenOlcum()) {
+        kayitId = await bekleyenOlcumuAc();
+        if (kayitId) {
+          setAktif(await sessionService.getActiveSession(kayitId));
+          setBekleyenKisi(null);
+        }
+      }
+      if (kayitId) {
+        try {
+          setKameraAcilis((await sessionService.startMeasurement(kayitId)).kamera);
+        } catch (err) {
+          console.error('Kamera açılamadı:', err);
+          setKameraAcilis({ durum: 'acilamadi', hata: 'Kamera açma isteği backend\'e ulaşmadı.' });
+        }
+      }
+    } catch (err) {
+      console.error('Oturum açılamadı:', err);
+      setBaslatHatasi('Oturum açılamadı. Backend sunucusu açık mı?');
+      return;
+    } finally {
+      setBaslatiliyor(false);
+    }
+    clear();
+    setElapsed(0);
+    setKayitMesaji('');
+    setRunning(true);
+  };
+
   const toggle = () => {
+    if (baslatiliyor) return;
     if (running) {
       void sonucuKaydet();
+      setKameraAcilis(null);
+      setRunning(false);
     } else {
-      clear();
-      setElapsed(0);
-      setKayitMesaji('');
+      void baslat();
     }
-    setRunning((r) => !r);
+  };
+
+  const kayitIdVar = !!sessionStorage.getItem('aktifOturumId');
+
+  // Sensör kartlarında: kişinin kalibrasyondaki normali ve şu anki değerin ondan farkı
+  const normalSatiri = (simdi: number | null | undefined, n: number | null | undefined, birim: string) => {
+    if (n == null) return undefined;
+    const fark = running && simdi != null ? Math.round(simdi - n) : null;
+    return (
+      <span>
+        Ortalama <b className="tabular-nums text-brand-navy">{Math.round(n)} {birim}</b>
+        {fark != null && (
+          <span className={`ml-2 tabular-nums font-bold ${fark === 0 ? 'text-gray-400' : 'text-brand-orange'}`}>
+            {fark > 0 ? '+' : ''}{fark} {birim}
+          </span>
+        )}
+      </span>
+    );
   };
 
   const mm = String(Math.floor(elapsed / 60)).padStart(2, '0');
@@ -156,7 +266,7 @@ export const LiveMeasure: React.FC<LiveMeasureProps> = ({ onDurum, onGoToVision 
             }`}
           >
             {running ? <Square size={14} /> : <Play size={14} />}
-            {running ? 'Durdur' : 'Ölçümü Başlat'}
+            {running ? 'Durdur' : baslatiliyor ? 'Başlatılıyor…' : 'Ölçümü Başlat'}
           </button>
         </div>
       </div>
@@ -177,10 +287,46 @@ export const LiveMeasure: React.FC<LiveMeasureProps> = ({ onDurum, onGoToVision 
             <span>Oturum <strong className="text-brand-navy">#{aktif.id}</strong></span>
             {aktif.katilimci && <span>{aktif.katilimci.test_sayisi}. testi</span>}
           </div>
+          {/* Kalibrasyondan gelen normal değerler: ölçüm boyunca burada kalır */}
+          <div className="flex items-center gap-2 rounded-xl border border-emerald-100 bg-emerald-50/60 px-3 py-2">
+            <span className="text-[10px] font-bold uppercase leading-tight tracking-wider text-emerald-800/70">Ortalama<br />değerler</span>
+            {normal ? (
+              <>
+                <span className="rounded-lg bg-white px-2.5 py-1 text-xs text-gray-500">
+                  GSR <b className="tabular-nums text-brand-navy">{normalYazi(normal.ortalama_gsr ?? normal.normal_gsr, normal.normal_gsr_std, 'mV')}</b>
+                </span>
+                <span className="rounded-lg bg-white px-2.5 py-1 text-xs text-gray-500">
+                  Nabız <b className="tabular-nums text-brand-navy">{normalYazi(normal.ortalama_bpm ?? normal.normal_bpm, normal.normal_bpm_std, 'BPM')}</b>
+                </span>
+              </>
+            ) : (
+              <span className="text-xs text-gray-500">
+                {running && kalibrasyon.asama !== 'tamam' ? 'Kalibrasyon sürüyor…' : 'Kalibrasyondan sonra burada görünecek'}
+              </span>
+            )}
+          </div>
           <span className={`ml-auto rounded-full px-3 py-1 text-[11px] font-bold ${
             running ? 'bg-emerald-50 text-emerald-700' : sessionStorage.getItem('aktifOturumId') ? 'bg-gray-100 text-gray-500' : 'bg-blue-50 text-blue-700'
           }`}>
             {running ? 'Ölçülüyor' : sessionStorage.getItem('aktifOturumId') ? 'Başlamayı bekliyor' : 'Tamamlandı'}
+          </span>
+        </div>
+      ) : bekleyenKisi ? (
+        <div className="flex flex-wrap items-center gap-4 rounded-2xl border border-gray-100 bg-white px-5 py-4 shadow-card">
+          <div className="flex h-11 w-11 items-center justify-center rounded-full bg-brand-navy text-white">
+            <UserRound size={20} />
+          </div>
+          <div className="min-w-0">
+            <div className="text-[11px] font-bold uppercase tracking-wider text-gray-400">Ölçülecek kişi</div>
+            <div className="truncate text-xl font-black text-brand-navy">{bekleyenKisi.ad_soyad}</div>
+          </div>
+          <div className="flex flex-wrap gap-x-5 gap-y-1 text-xs text-gray-500">
+            {bekleyenKisi.yas != null && <span><strong className="text-brand-navy">{bekleyenKisi.yas}</strong> yaş</span>}
+            {bekleyenKisi.cinsiyet && <span>{bekleyenKisi.cinsiyet}</span>}
+            <span>{bekleyenKisi.test_sayisi + 1}. testi</span>
+          </div>
+          <span className="ml-auto rounded-full bg-gray-100 px-3 py-1 text-[11px] font-bold text-gray-500">
+            Başlamayı bekliyor: elektrotları ve nabız sensörünü takıp "Ölçümü Başlat"a basın
           </span>
         </div>
       ) : aktifYok ? (
@@ -188,6 +334,13 @@ export const LiveMeasure: React.FC<LiveMeasureProps> = ({ onDurum, onGoToVision 
           Aktif oturum yok: ölçüm bir katılımcıya kaydedilmeyecek. Önce Yeni Oturum ekranından katılımcı seçip "Ölçüme geç"e basın.
         </div>
       ) : null}
+
+      {baslatHatasi && (
+        <div className="rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs font-medium text-rose-700">{baslatHatasi}</div>
+      )}
+
+      {/* Kalibrasyon: ilk soru, sinyal temizken kalibrasyon süresi dolunca açılır */}
+      {running && kayitIdVar && <KalibrasyonKarti k={kalibrasyon} normal={normal} kaydedilemedi={kalibrasyonHatasi} />}
 
       {running && !last && esp32Hata && (
         <div className="rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs font-medium text-rose-700">
@@ -220,6 +373,7 @@ export const LiveMeasure: React.FC<LiveMeasureProps> = ({ onDurum, onGoToVision 
           history={series((d) => d.heartRate)}
           icon={<HeartPulse size={18} />}
           status={kartDurumu}
+          alt={normalSatiri(last?.heartRate, normal?.ortalama_bpm ?? normal?.normal_bpm, 'BPM')}
         />
         <SensorCard
           label="GSR"
@@ -229,14 +383,15 @@ export const LiveMeasure: React.FC<LiveMeasureProps> = ({ onDurum, onGoToVision 
           history={series((d) => d.gsr)}
           icon={<Droplets size={18} />}
           status={kartDurumu}
+          alt={normalSatiri(last?.gsr, normal?.ortalama_gsr ?? normal?.normal_gsr, 'mV')}
         />
       </div>
 
       {/* Görüntü işleme (kamera) */}
-      <GoruntuCanliKart onGoToVision={onGoToVision} />
+      <GoruntuCanliKart onGoToVision={onGoToVision} acilis={running ? kameraAcilis : null} />
 
       {/* Soru sorma */}
-      <SoruPaneli running={running} elapsed={elapsed} />
+      <SoruPaneli running={running} elapsed={elapsed} kalibrasyonTamam={kalibrasyon.asama === 'tamam'} />
 
       {/* Ana grafik */}
       <LiveChart dataStream={dataStream} />
@@ -270,6 +425,10 @@ export const LiveMeasure: React.FC<LiveMeasureProps> = ({ onDurum, onGoToVision 
           </table>
         </div>
       </div>
+
+      {sonucPenceresi != null && (
+        <KalibrasyonSonucu normal={normal} hata={kalibrasyonHatasi} sureSn={sonucPenceresi} kapat={() => setSonucPenceresi(null)} />
+      )}
 
       <p className="text-[11px] text-gray-400">
         Bu sistem yalanı kesin olarak tespit etmez. Değerler yalnızca araştırma amaçlıdır.

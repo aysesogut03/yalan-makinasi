@@ -3,9 +3,10 @@ import {
   Activity, HeartPulse, Droplets, AlertTriangle, FileText, CheckCircle2, RefreshCw, Gauge, ListChecks,
 } from 'lucide-react';
 import {
-  sessionService, AnalizSonucu, OturumDetay, OturumSinyali, SoruTuru,
+  sessionService, AnalizSonucu, OturumDetay, OturumSinyali, SoruTuru, Karar,
 } from '../services/api';
 import { GoruntuOturumOzeti } from '../components/GoruntuOturumOzeti';
+import { KararRozeti } from '../components/KararRozeti';
 
 // Oturum Özeti: kalibrasyon (kişinin normal değerleri), soru soru tepkiler, yalan oranı ve
 // GSR/nabız grafiği. Analiz backend'de yapılır (backend/analiz.py); bu sayfa açılınca analiz
@@ -145,7 +146,8 @@ export const SessionSummary: React.FC = () => {
     return (oturum?.sorular ?? []).map((s) => ({
       sira: s.sira, tur: s.tur, metin: s.metin, cevap: s.cevap,
       gsr_tepki_mv: null, nabiz_tepki_bpm: null, gsr_z: s.gsr_tepki ?? null, nabiz_z: s.nabiz_tepki ?? null, goruntu_z: null as number | null | undefined,
-      skor: s.skor ?? null, tepki_var: s.tepki_var == null ? null : s.tepki_var === 1, uyarilar: [] as string[],
+      skor: s.skor ?? null, tepki_var: s.tepki_var == null ? null : s.tepki_var === 1,
+      karar: null as Karar | null | undefined, uyarilar: [] as string[],
     }));
   }, [analiz, oturum]);
 
@@ -368,15 +370,7 @@ export const SessionSummary: React.FC = () => {
                     </td>
                     <td className="py-3 text-right font-bold tabular-nums text-brand-navy">{sayi(s.skor)}</td>
                     <td className="py-3 pl-4">
-                      {s.tepki_var == null ? (
-                        <span className="text-xs text-gray-400">Ölçülemedi</span>
-                      ) : s.tepki_var ? (
-                        <span className={`rounded-full px-2.5 py-1 text-[11px] font-bold ${s.tur === 'asil' ? 'bg-rose-100 text-rose-700' : 'bg-amber-100 text-amber-700'}`}>
-                          Tepki var
-                        </span>
-                      ) : (
-                        <span className="rounded-full bg-emerald-50 px-2.5 py-1 text-[11px] font-bold text-emerald-700">Tepki yok</span>
-                      )}
+                      <KararRozeti tur={s.tur} karar={s.karar} tepkiVar={s.tepki_var} skor={s.skor} />
                     </td>
                   </tr>
                 ))}
