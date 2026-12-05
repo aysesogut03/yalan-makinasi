@@ -426,9 +426,7 @@ def sistem_durumu():
                   "hata": None if canli else baglanti["hata"], "adres": baglanti["adres"]},
         "seri_portlar": _seri_portlar() or [{"ad": p, "aciklama": ""} for p in baglanti["portlar"]],
         "goruntu": {"bagli": g["bagli"], "sunucu_acik": g.get("sunucu_acik"), "hata": g.get("hata"),
-                    "adres": g["adres"], "fps": (g["son"] or {}).get("fps") if g["son"] else None,
-                    "kaynak": g.get("kaynak"), "telefon_url": g.get("telefon_url"),
-                    "telefon_bagli": g.get("telefon_bagli"), "telefon_qr_url": g.get("telefon_qr_url")},
+                    "adres": g["adres"], "fps": (g["son"] or {}).get("fps") if g["son"] else None},
         "kayitlar": {"dizin": str(KAYIT_DIZINI), "sayi": len(klasorler),
                      "boyut_mb": round(sum(_klasor_boyutu(k) for k in klasorler) / 1e6, 1)},
     }

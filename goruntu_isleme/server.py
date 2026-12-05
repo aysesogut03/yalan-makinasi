@@ -27,11 +27,10 @@ import numpy as np
 import uvicorn
 from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import Response, StreamingResponse
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 
 from guided import Guided
-import phone
 from hud import draw_banner, draw_panel, draw_touch_label
 from features import FEATURES
 from vision import FINGERTIPS, VisionAnalyzer
@@ -69,38 +68,9 @@ def post_sensors(d: SensorData):
     return {"ok": True}
 
 
-# Kameranın nereden geldiği: arayüz telefon adresini ve QR kodunu buradan gösterir
-kaynak = {"kaynak": "kamera", "telefon_url": None, "telefon": None}
-TELEFON_ZAMAN_ASIMI = 3.0      # bu kadar süre kare gelmezse telefon "bağlı değil" sayılır
-
-
-def kaynak_bilgisi():
-    k = {"kaynak": kaynak["kaynak"], "telefon_url": kaynak["telefon_url"]}
-    cam = kaynak["telefon"]
-    if cam is not None:
-        k["telefon_bagli"] = cam.bagli > 0 and time.time() - cam.son_kare < TELEFON_ZAMAN_ASIMI
-    return k
-
-
-def guncel():
-    return {**latest, **kaynak_bilgisi()}
-
-
 @app.get("/latest")
 def get_latest():
-    return guncel()
-
-
-@app.get("/telefon-qr.png")
-def telefon_qr():
-    """Telefonla okutulacak QR kodu (yalnızca --camera tarayici ile)."""
-    if not kaynak["telefon_url"]:
-        raise HTTPException(status_code=404, detail="Telefon kamerası kullanılmıyor")
-    qr = cv2.QRCodeEncoder.create().encode(kaynak["telefon_url"])
-    qr = cv2.resize(qr, None, fx=8, fy=8, interpolation=cv2.INTER_NEAREST)
-    qr = cv2.copyMakeBorder(qr, 32, 32, 32, 32, cv2.BORDER_CONSTANT, value=255)
-    ok, png = cv2.imencode(".png", qr)
-    return Response(png.tobytes(), media_type="image/png", headers={"Cache-Control": "no-store"})
+    return latest
 
 
 @app.post("/label")
@@ -144,7 +114,7 @@ async def ws(sock: WebSocket):
     await sock.accept()
     try:
         while True:
-            await sock.send_text(json.dumps(guncel()))
+            await sock.send_text(json.dumps(latest))
             await asyncio.sleep(1)
     except (WebSocketDisconnect, RuntimeError):
         pass
@@ -225,7 +195,7 @@ def render(frame, pts, snap, cw, ch, banner=None, panel=True):
 
 ARKA_UCLAR = {"dshow": cv2.CAP_DSHOW, "msmf": cv2.CAP_MSMF, "any": cv2.CAP_ANY}
 ARKA_ADLARI = {cv2.CAP_DSHOW: "dshow", cv2.CAP_MSMF: "msmf", cv2.CAP_ANY: "any"}
-# Denenecek ayarlar: ayarsız, 640x480, 640x480 + MJPG. DroidCam gibi sanal kameralar boyut
+# Denenecek ayarlar: ayarsız, 640x480, 640x480 + MJPG. Bazı kameralar boyut
 # açıkça verilmezse düz yeşil/siyah kare verebiliyor.
 AYARLAR = (("ayarsız", None, None), ("640x480", (640, 480), None), ("640x480 MJPG", (640, 480), "MJPG"))
 
@@ -292,124 +262,8 @@ def kamera_ac(numara: int, arka: str | None = None):
     return None, None
 
 
-def adres_adaylari(adres: str) -> list[str]:
-    """Telefon kamerası adresi için denenecek adresler. DroidCam /video'nun yanında /mjpegfeed de verir."""
-    adres = adres.strip().rstrip("/")
-    adaylar = [adres]
-    if adres.endswith("/video"):
-        adaylar.append(adres[: -len("/video")] + "/mjpegfeed")
-    elif "/" not in adres.split("://", 1)[-1]:      # yalnızca http://ip:kapı yazıldıysa
-        adaylar += [adres + "/video", adres + "/mjpegfeed"]
-    return adaylar
-
-
-class MjpegOkuyucu:
-    """HTTP MJPEG akışını (multipart JPEG) doğrudan okur. OpenCV'nin FFmpeg'i bazı telefon
-    uygulamalarının akışını (ör. iPhone'da DroidCam) açamıyor; tarayıcı açabiliyorsa bu da açar.
-    cv2.VideoCapture gibi read() / release() / isOpened() / set() verir."""
-
-    def __init__(self, adres: str, zaman_asimi: float = 5.0):
-        import urllib.request
-        self.adres = adres
-        self.icerik_turu = None
-        self._kare = None
-        self._sira = 0
-        self._okunan = 0
-        self._kilit = threading.Lock()
-        self._dur = threading.Event()
-        istek = urllib.request.Request(adres, headers={"User-Agent": "Mozilla/5.0 yalan-makinesi"})
-        self._yanit = urllib.request.urlopen(istek, timeout=zaman_asimi)
-        self.icerik_turu = self._yanit.headers.get("Content-Type", "")
-        self._is = threading.Thread(target=self._dongu, daemon=True)
-        self._is.start()
-
-    def _dongu(self):
-        tampon = b""
-        try:
-            while not self._dur.is_set():
-                parca = self._yanit.read(65536)
-                if not parca:
-                    break
-                tampon += parca
-                # Son tam JPEG'i bul (FFD8 ... FFD9); eskileri at, gecikme birikmesin
-                son = tampon.rfind(b"\xff\xd9")
-                if son < 0:
-                    if len(tampon) > 4_000_000:
-                        tampon = b""
-                    continue
-                bas = tampon.rfind(b"\xff\xd8", 0, son)
-                if bas >= 0:
-                    kare = cv2.imdecode(np.frombuffer(tampon[bas:son + 2], np.uint8), cv2.IMREAD_COLOR)
-                    if kare is not None:
-                        with self._kilit:
-                            self._kare, self._sira = kare, self._sira + 1
-                tampon = tampon[son + 2:]
-        except Exception as hata:
-            print("MJPEG akışı kesildi:", hata, flush=True)
-        finally:
-            self._dur.set()
-
-    def isOpened(self):
-        return not self._dur.is_set()
-
-    def read(self, bekle: float = 2.0):
-        bitis = time.time() + bekle
-        while time.time() < bitis:
-            with self._kilit:
-                if self._kare is not None and self._sira != self._okunan:
-                    self._okunan = self._sira
-                    return True, self._kare.copy()
-            if self._dur.is_set():
-                return False, None
-            time.sleep(0.005)
-        return False, None
-
-    def set(self, *_):
-        return False
-
-    def release(self):
-        self._dur.set()
-        try:
-            self._yanit.close()
-        except Exception:
-            pass
-
-
-def adres_ac(adres: str):
-    """Telefon/IP kamera akışını açar; her denemenin sonucunu yazar. Önce doğrudan MJPEG okuyucu
-    (tek, hafif bağlantı), olmazsa OpenCV'nin FFmpeg'i denenir."""
-    for aday in adres_adaylari(adres):
-        if aday.startswith("http"):
-            try:
-                okuyucu = MjpegOkuyucu(aday)
-                ok, _ = okuyucu.read(bekle=5.0)
-                if ok:
-                    print(f"  {aday} (MJPEG): AÇILDI  [{okuyucu.icerik_turu}]")
-                    return okuyucu
-                print(f"  {aday} (MJPEG): bağlandı ama JPEG gelmedi  [İçerik türü: {okuyucu.icerik_turu}]")
-                okuyucu.release()
-            except Exception as hata:
-                print(f"  {aday} (MJPEG): {hata}")
-    # Adres için OpenCV zaten FFmpeg kullanır; ikinci bir arka uç aynı bağlantıyı bir kez daha açıp
-    # tek bağlantı kabul eden uygulamaları (DroidCam) meşgul bırakıyordu.
-    for aday in adres_adaylari(adres):
-        for arka_uc, ad in ((cv2.CAP_FFMPEG, "FFmpeg"),):
-            cap = cv2.VideoCapture(aday, arka_uc)
-            if not cap.isOpened():
-                print(f"  {aday} ({ad}): bağlanılamadı")
-                cap.release()
-                continue
-            ok, _ = cap.read()
-            if ok:
-                print(f"  {aday} ({ad}): AÇILDI")
-                return cap
-            print(f"  {aday} ({ad}): bağlandı ama görüntü gelmedi")
-            cap.release()
-    return None
-
-
 def kameralari_listele(en_fazla: int = 5):
-    """Her kamerayı her arka uçla dener ve sonucu yazar (telefonun numarasını bulmak için)."""
+    """Her kamerayı her arka uçla dener ve sonucu yazar (doğru kamera numarasını bulmak için)."""
     print("Her kamera DirectShow (dshow) ve Media Foundation (msmf) ile deneniyor…")
     calisan = []
     for numara in range(en_fazla):
@@ -442,12 +296,7 @@ def main():
     global latest
     ap = argparse.ArgumentParser()
     ap.add_argument("--camera", default="0",
-                    help="kamera numarası (0, 1, 2…), 'tarayici' (telefonun tarayıcısı, uygulamasız) "
-                         "ya da telefon kamerası adresi "
-                         "(örn http://192.168.1.50:8080/video). DroidCam/Iriun gibi uygulamalar "
-                         "Windows'ta normal kamera gibi görünür: numarasını deneyin (1, 2…)")
-    ap.add_argument("--phone-port", type=int, default=8443,
-                    help="--camera tarayici için telefonun bağlandığı HTTPS portu (8443)")
+                    help="bilgisayar kamerasının numarası (0 = dahili kamera; harici kamera için 1, 2…)")
     ap.add_argument("--port", type=int, default=8001)
     ap.add_argument("--list-cameras", action="store_true", help="kameraları listele ve çık")
     ap.add_argument("--backend", choices=sorted(ARKA_UCLAR), default=None,
@@ -488,45 +337,21 @@ def main():
                                            log_level="warning"))
     threading.Thread(target=server.run, daemon=True).start()
 
-    tarayici = args.camera.strip() == "tarayici"
-    adres_mi = not tarayici and not args.camera.strip().isdigit()
-    if adres_mi:
-        kaynak["kaynak"] = "adres"
-    tarayici_kamera = None
-    if tarayici:                                 # telefon sayfayı açınca kareler gelmeye başlar
-        tarayici_kamera = phone.BrowserCamera()
-        url = phone.start(tarayici_kamera, args.phone_port)
-        kaynak.update(kaynak="tarayici", telefon_url=url, telefon=tarayici_kamera)
-        latest = {"status": "telefon_bekleniyor", "t": time.time(),
-                  "hata": "Telefon bağlı değil: telefonda adresi açın ya da QR kodu okutun."}
-        print(f"\nTelefonda (aynı Wi-Fi) şu adresi açın:\n  {url}\n"
-              "İlk açılışta 'bağlantı gizli değil' uyarısı çıkar: Gelişmiş > Devam et.\n", flush=True)
-
     def kamerayi_ac():
         """Kamera açılana kadar dener. Açılmazsa süreç kapanmaz: hata /latest'te ve arayüzde görünür,
         sistemin geri kalanı (backend, veri hattı) çalışmaya devam eder."""
         global latest
-        if tarayici:
-            return tarayici_kamera
         deneme = 0
         while True:
             deneme += 1
             print(f"Kamera açılıyor: {args.camera} (deneme {deneme})", flush=True)
-            arka_uc = None
-            if adres_mi:                         # telefon / IP kamera akışı
-                cap = adres_ac(args.camera)
-            else:
-                cap, arka_uc = kamera_ac(int(args.camera), args.backend)
+            cap, arka_uc = kamera_ac(int(args.camera), args.backend)
             if cap is not None:
                 break
-            ipucu = ("Telefon uygulaması açık mı, telefon ve bilgisayar aynı Wi-Fi'da mı? DroidCam aynı anda tek "
-                     "bağlantı kabul eder: bilgisayardaki DroidCam programını ve telefon adresini "
-                     "açan tarayıcı sekmelerini (/remote dahil) kapatın." if adres_mi else
-                     "Kameraları görmek için: python baslat.py --kameralar (telefon uygulamasının bilgisayar "
-                     "programı açık olmalı).")
+            ipucu = ("Kamerayı başka bir program (Zoom, Teams, Kamera uygulaması) kullanıyor olabilir; onu kapatın. "
+                     "Kameraları görmek için: python baslat.py --kameralar")
             hata = f"Kamera açılamadı: {args.camera}. {ipucu}"
-            # Telefon adresinde seyrek dene: sık deneme, telefon uygulamasını "meşgul" tutar
-            bekle = 15 if adres_mi else 5
+            bekle = 5
             print(hata + f" {bekle} sn sonra yeniden denenecek.", flush=True)
             latest = {"status": "kamera_yok", "hata": hata, "kamera": args.camera, "t": time.time()}
             time.sleep(bekle)
@@ -568,21 +393,14 @@ def main():
                 time.sleep(0.01)         # kamera kesilirse işlemciyi kilitleme
             elif cv2.waitKey(10) & 0xFF == ord("q"):
                 break                    # kare beklerken pencere "yanıt vermiyor"a düşmesin
-            if tarayici:                 # telefon sayfası kapalı: yeniden açılacak kamera yok
-                if time.time() - son_kare > TELEFON_ZAMAN_ASIMI and latest.get("status") != "telefon_bekleniyor":
-                    # Eski değerler canlıymış gibi görünmesin; arayüz "telefon bağlı değil" gösterir
-                    latest = {"status": "telefon_bekleniyor", "t": time.time(),
-                              "hata": "Telefon bağlantısı koptu: telefonda sayfa açık ve ekran açık mı?"}
-                    snap = None
-                continue
-            if time.time() - son_kare > 5:     # telefon bağlantısı koptu: yeniden aç
+            if time.time() - son_kare > 5:     # kamera kesildi: yeniden aç
                 print("Kameradan 5 sn görüntü gelmedi; yeniden bağlanılıyor…", flush=True)
                 cap.release()
                 cap = kamerayi_ac()
                 son_kare = time.time()
             continue
         son_kare = time.time()
-        if frame.shape[1] > 640:                 # telefon kameraları büyük kare verir; analiz 640 genişlikte
+        if frame.shape[1] > 640:                 # büyük kareler küçültülür; analiz 640 genişlikte
             frame = cv2.resize(frame, (640, round(frame.shape[0] * 640 / frame.shape[1])),
                                interpolation=cv2.INTER_AREA)
         if not args.no_mirror:

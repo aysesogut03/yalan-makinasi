@@ -7,7 +7,6 @@ import { SkorGostergesi } from '../components/GoruntuCanliKart';
 import {
   BAKIS_ETIKET, BOLGE_ETIKET, GoruntuMesaji, dokunmaMetni, goruntuService, skorSeviyesi, useGoruntuStream,
 } from '../services/goruntu';
-import { TelefonKamerasiKarti } from '../components/TelefonKamerasiKarti';
 
 // Görüntü İşleme sayfası: kamera görüntüsü, ifade skoru, kalibrasyon ve 15 yüz özelliği.
 // Değerler backend üzerinden goruntu_isleme/server.py'den gelir (saniyede bir).
@@ -38,8 +37,8 @@ const sayi = (v: number | null | undefined, basamak = 1) =>
   typeof v === 'number' && Number.isFinite(v) ? v.toFixed(basamak) : '--';
 
 // --- Kamera görüntüsü ---
-const KameraKarti: React.FC<{ son: GoruntuMesaji | null; videoUrl?: string; kayitOturumId: number | null; telefon?: boolean }> = ({
-  son, videoUrl, kayitOturumId, telefon,
+const KameraKarti: React.FC<{ son: GoruntuMesaji | null; videoUrl?: string; kayitOturumId: number | null }> = ({
+  son, videoUrl, kayitOturumId,
 }) => {
   const [hata, setHata] = useState(false);
   const [deneme, setDeneme] = useState(0);
@@ -70,12 +69,10 @@ const KameraKarti: React.FC<{ son: GoruntuMesaji | null; videoUrl?: string; kayi
         <div className="relative px-6 text-center text-slate-400">
           <CameraOff size={36} className="mx-auto mb-3 text-slate-500" />
           <p className="text-sm font-bold text-slate-200">
-            {!bagli ? (telefon ? 'Telefon kamerası bekleniyor' : 'Görüntü işleme kapalı') : son?.sahte ? 'Sahte sunucu: kamera görüntüsü yok' : 'Kamera görüntüsü alınamıyor'}
+            {!bagli ? 'Görüntü işleme kapalı' : son?.sahte ? 'Sahte sunucu: kamera görüntüsü yok' : 'Kamera görüntüsü alınamıyor'}
           </p>
           <p className="mt-1 text-[11px] leading-relaxed">
-            {!bagli && telefon
-              ? 'Telefonda adresi açın ya da QR kodu okutun; görüntü kendiliğinden gelir.'
-              : !bagli
+            {!bagli
               ? 'Proje kökünde: python baslat.py --goruntu (Windows) ya da --sahte-goruntu (kamerasız deneme)'
               : son?.sahte
                 ? 'Değerler rastgele üretiliyor; yalnızca arayüzü denemek içindir.'
@@ -194,8 +191,8 @@ export const VisionPage: React.FC = () => {
                 : 'border-gray-200 bg-white text-gray-500'
           }`}>
             <Radio size={13} />
-            {baglanti === 'bagli' ? (son?.sahte ? 'Sahte görüntü sunucusu' : durum?.kaynak === 'tarayici' ? 'Telefon kamerası · bağlı' : 'Kamera · bağlı')
-              : baglanti === 'goruntu_yok' ? (durum?.kaynak === 'tarayici' ? 'Telefon bekleniyor' : durum?.hata ? 'Kamera açılamadı' : 'Görüntü sunucusu kapalı') : 'Backend bağlı değil'}
+            {baglanti === 'bagli' ? (son?.sahte ? 'Sahte görüntü sunucusu' : 'Kamera · bağlı')
+              : baglanti === 'goruntu_yok' ? (durum?.hata ? 'Kamera açılamadı' : 'Görüntü sunucusu kapalı') : 'Backend bağlı değil'}
           </div>
           <button
             onClick={kalibreEt}
@@ -208,8 +205,7 @@ export const VisionPage: React.FC = () => {
         </div>
       </div>
 
-      {durum && <TelefonKamerasiKarti durum={durum} />}
-      {baglanti === 'goruntu_yok' && durum?.hata && durum.kaynak !== 'tarayici' && (
+      {baglanti === 'goruntu_yok' && durum?.hata && (
         <div className="rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs font-medium text-rose-800">
           {durum.hata} Görüntü sunucusu birkaç saniyede bir yeniden deniyor.
         </div>
@@ -233,7 +229,7 @@ export const VisionPage: React.FC = () => {
       {/* Kamera + skor */}
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-3">
         <div className="lg:col-span-2">
-          <KameraKarti son={son} videoUrl={durum?.video_url} kayitOturumId={durum?.kayit_oturum_id ?? null} telefon={durum?.kaynak === 'tarayici'} />
+          <KameraKarti son={son} videoUrl={durum?.video_url} kayitOturumId={durum?.kayit_oturum_id ?? null} />
         </div>
 
         <div className="flex flex-col gap-5">

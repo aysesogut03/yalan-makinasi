@@ -83,14 +83,15 @@ const SayiAlani: React.FC<{
 interface KomutSecimi {
   esp32: 'sahte' | 'gercek';
   port: string;
-  goruntu: 'kapali' | 'kamera' | 'telefon' | 'sahte';
+  goruntu: 'kapali' | 'kamera' | 'sahte';
   kamera: string;
 }
 const KOMUT_ANAHTARI = 'baslatmaKomutu';
 const komutOku = (): KomutSecimi => {
   const v: KomutSecimi = { esp32: 'gercek', port: 'COM3', goruntu: 'kamera', kamera: '0' };
   try {
-    return { ...v, ...JSON.parse(localStorage.getItem(KOMUT_ANAHTARI) || '{}') };
+    const k = { ...v, ...JSON.parse(localStorage.getItem(KOMUT_ANAHTARI) || '{}') };
+    return ['kapali', 'kamera', 'sahte'].includes(k.goruntu) ? k : { ...k, goruntu: 'kamera' };
   } catch {
     return v;
   }
@@ -209,8 +210,7 @@ export const SettingsPage: React.FC = () => {
     if (komut.goruntu === 'kamera') {
       parca.push('--goruntu');
       if (komut.kamera.trim() && komut.kamera.trim() !== '0') parca.push(`--kamera ${komut.kamera.trim()}`);
-    } else if (komut.goruntu === 'telefon') parca.push('--goruntu --kamera tarayici');
-    else if (komut.goruntu === 'sahte') parca.push('--sahte-goruntu');
+    } else if (komut.goruntu === 'sahte') parca.push('--sahte-goruntu');
     if (komut.esp32 === 'gercek' && komut.port.trim()) parca.push(`--adres ${komut.port.trim()}`);
     return parca.join(' ');
   }, [komut]);
@@ -309,8 +309,7 @@ export const SettingsPage: React.FC = () => {
             ad="Görüntü işleme"
             durum={
               !sistem ? <Durum iyi={null} metin="Bilinmiyor" />
-                : sistem.goruntu.bagli ? <Durum iyi metin={`${sistem.goruntu.kaynak === 'tarayici' ? 'Telefon bağlı' : 'Bağlı'}${sistem.goruntu.fps ? ` · ${sistem.goruntu.fps.toFixed(0)} fps` : ''}`} />
-                : sistem.goruntu.kaynak === 'tarayici' ? <Durum iyi={false} metin="Telefon bekleniyor" />
+                : sistem.goruntu.bagli ? <Durum iyi metin={`Bağlı${sistem.goruntu.fps ? ` · ${sistem.goruntu.fps.toFixed(0)} fps` : ''}`} />
                 : sistem.goruntu.sunucu_acik ? <Durum iyi={false} metin="Kamera açılamadı" />
                 : <Durum iyi={null} metin="Kapalı" />
             }
@@ -372,15 +371,9 @@ export const SettingsPage: React.FC = () => {
               <span className="mb-1.5 block text-xs font-semibold text-gray-600">Görüntü işleme</span>
               <div className="flex flex-wrap gap-1.5">
                 <Secenek secili={komut.goruntu === 'kamera'} onClick={() => setKomut({ ...komut, goruntu: 'kamera' })}>Kamera</Secenek>
-                <Secenek secili={komut.goruntu === 'telefon'} onClick={() => setKomut({ ...komut, goruntu: 'telefon' })}>Telefon (uygulamasız)</Secenek>
                 <Secenek secili={komut.goruntu === 'sahte'} onClick={() => setKomut({ ...komut, goruntu: 'sahte' })}>Sahte (deneme)</Secenek>
                 <Secenek secili={komut.goruntu === 'kapali'} onClick={() => setKomut({ ...komut, goruntu: 'kapali' })}>Kapalı</Secenek>
               </div>
-              {komut.goruntu === 'telefon' && (
-                <span className="mt-2 block text-[11px] text-gray-400">
-                  Telefonun tarayıcısı kamera olur. Başlatınca Görüntü İşleme sayfasında QR kodu çıkar; telefonla okutun.
-                </span>
-              )}
               {komut.goruntu === 'kamera' && (
                 <div className="mt-2">
                   <input

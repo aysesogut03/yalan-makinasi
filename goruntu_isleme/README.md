@@ -49,9 +49,7 @@ OpenCV sürümü sabittir: pip'teki OpenCV 5.0 kamerayı indeksle açamıyor. Lo
 
 | Seçenek | Ne yapar |
 |---|---|
-| `--camera N`, `--port N` | kamera indeksi (0), sunucu portu (8001; 8000 backend'in) |
-| `--camera ADRES` | telefon/IP kamera akışı, örn `http://192.168.1.50:8080/video`. DroidCam ve Iriun Windows'ta normal kamera gibi görünür: `--camera 1` deneyin. Başlatıcıdan: `python baslat.py --goruntu --kamera 1` |
-| `--camera tarayici` | telefonun tarayıcısı kamera olur, uygulama kurmak gerekmez (aşağıda). `--phone-port N`: telefonun bağlandığı HTTPS portu (8443) |
+| `--camera N`, `--port N` | bilgisayar kamerasının indeksi (0 = dahili kamera), sunucu portu (8001; 8000 backend'in). Yalnızca bilgisayar kamerası kullanılır |
 | `--host H` | dinlenen adres; varsayılan `127.0.0.1` (yalnızca bu bilgisayar, `veri_hatti` gibi). Ağdan erişim için `0.0.0.0` |
 | `--no-preview` | önizleme penceresi olmadan çalış |
 | `--exposure N`, `--gamma G` | yukarıya bak |
@@ -60,20 +58,6 @@ OpenCV sürümü sabittir: pip'teki OpenCV 5.0 kamerayı indeksle açamıyor. Lo
 | `--record` | özellikleri etiketli CSV'ye kaydet (`data/`) |
 
 Pencere tuşları: `q` çık · `c` yeniden kalibre et · `f` tam ekran · `s` ekran görüntüsü kaydet.
-
-### Telefonun tarayıcısıyla ölçüm (uygulamasız)
-
-```powershell
-.venv\Scripts\python server.py --camera tarayici
-```
-
-Program telefonda açılacak adresi yazar (`https://<bilgisayar-ip>:8443/telefon?k=...`). Telefon ve bilgisayar aynı Wi-Fi'de olmalı (okul ağları cihazların birbirini görmesini engelleyebilir; o zaman bilgisayarı telefonun hotspot'una bağlayın). Adresi telefonun tarayıcısında açın, kamera iznini verin; analiz bilgisayarda yapılır, çıktı aynıdır.
-
-- Tarayıcılar kamerayı yalnızca HTTPS sayfada açar. Bu yüzden telefon için ayrı bir HTTPS sunucusu (`--phone-port`, 8443) çalışır; ana sunucu (8001: `/ws`, `/latest`, `/video`) HTTP ve localhost olarak kalır, backend etkilenmez.
-- Sertifika kendinden imzalıdır, ilk çalıştırmada `sertifika/` klasörüne üretilir (`.gitignore`'da, özel anahtar commit edilmez). Telefon ilk açılışta "bağlantı gizli değil" uyarısı gösterir: Gelişmiş > Devam et (iPhone: Ayrıntıları Göster > web sitesini ziyaret et).
-- Adresteki `k` anahtarı her açılışta değişir; aynı ağdaki başka biri kare gönderemez.
-- İlk çalıştırmada Windows Güvenlik Duvarı izin sorar; telefonun bağlanabilmesi için izin verin.
-- Sayfa ekranın kilitlenmesini engeller ve en fazla ~20 kare/sn gönderir. Bilgisayar her kareyi onaylamadan yenisi gönderilmez: ağ yavaşlarsa kareler seyrelir ama gecikme birikmez. "Kamerayı çevir" ile arka kameraya geçilir.
 
 ### Dokunma bölgeleri
 
@@ -170,7 +154,6 @@ Kameradan alınan ekran görüntüleri (`screenshots/`) ve deneklerin davranış
 | Dosya | İçerik |
 |---|---|
 | `server.py` | kamera döngüsü, WebSocket/HTTP sunucusu, canlı görüntü (`/video`), önizleme penceresi, kayıt |
-| `phone.py`, `phone.html` | telefonun tarayıcısını kamera yapan HTTPS sunucusu ve sayfası (`--camera tarayici`) |
 | `sahte_sunucu.py` | kamerasız sahte sunucu: aynı JSON, rastgele değerler (arayüzü denemek için) |
 | `vision.py` | yüz/göz/el analizi, özellik pencereleri, skor |
 | `features.py` | 15 özelliğin listesi, sapma tabanları, skor ve kalibrasyon ayarları |

@@ -47,12 +47,7 @@ export interface GoruntuDurumu {
   kaydedilen: number;
   son: GoruntuMesaji | null;
   sunucu_acik?: boolean;
-  hata?: string | null; // görüntü sunucusu açık ama kamera açılamadı / telefon bağlı değil
-  // Kamera kaynağı: bilgisayar kamerası, telefon uygulaması adresi ya da telefonun tarayıcısı
-  kaynak?: 'kamera' | 'adres' | 'tarayici' | null;
-  telefon_url?: string | null;   // telefonda açılacak adres (--kamera tarayici)
-  telefon_bagli?: boolean | null;
-  telefon_qr_url?: string;       // bu adresin QR kodu (PNG)
+  hata?: string | null; // görüntü sunucusu açık ama kamera açılamadı
 }
 
 export interface GoruntuSoruSonucu {

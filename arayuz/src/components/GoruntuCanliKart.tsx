@@ -34,16 +34,14 @@ export const SkorGostergesi: React.FC<{ skor: number | null; kucuk?: boolean }> 
 
 // Canlı Ölçüm sayfasındaki görüntü işleme şeridi. Görüntü sunucusu kapalıysa tek satır gösterir.
 export const GoruntuCanliKart: React.FC<{ onGoToVision?: () => void }> = ({ onGoToVision }) => {
-  const { son, baglanti, durum } = useGoruntuStream(true);
+  const { son, baglanti } = useGoruntuStream(true);
   const v = son?.vision;
 
   if (baglanti !== 'bagli' || !son || !v) {
     return (
       <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-gray-100 bg-white px-5 py-3 text-xs text-gray-400 shadow-card">
         <ScanFace size={16} className="text-gray-300" />
-        {durum?.kaynak === 'tarayici'
-          ? 'Telefon kamerası bekleniyor: telefonda adresi açın (QR kodu Görüntü İşleme sayfasında). Bağlanana kadar yüz değerleri kaydedilmez.'
-          : 'Görüntü işleme kapalı: yüz değerleri bu oturuma kaydedilmeyecek.'}
+        Görüntü işleme kapalı: yüz değerleri bu oturuma kaydedilmeyecek.
         {onGoToVision && (
           <button onClick={onGoToVision} className="ml-auto font-bold text-brand-orange hover:underline cursor-pointer">
             Görüntü İşleme
