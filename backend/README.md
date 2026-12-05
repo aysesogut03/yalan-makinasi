@@ -63,11 +63,18 @@ bilgisayarda `veri_hatti/kayitlar/<tarih-saat>/` klasöründe CSV olarak durur.
 
 ## Yerel kayıtları Supabase'e taşıma
 
-SQLite'ta biriken kayıtları ortak veri tabanına aktarmak için (yalnızca Supabase tarafı boşken çalışır):
+`.env` olmadan yapılan testler o bilgisayardaki SQLite dosyasına yazılır ve ekip onları göremez.
+Bu kayıtları ortak veri tabanına **eklemek** için (önce `backend/.env` kurulu olmalı):
 
 ```
-.venv/bin/python sqlite_aktar.py
+.venv/bin/python sqlite_aktar.py --dene        # önce neyin ekleneceğine bak, hiçbir şey yazmaz
+.venv/bin/python sqlite_aktar.py               # ekle
+.venv/bin/python sqlite_aktar.py baska.db      # başka birinin gönderdiği SQLite dosyasını ekle
 ```
+
+Ortaktaki kayıtlar silinmez, ezilmez. Aynı ad + soyadlı katılımcı varsa o kişiye bağlanır;
+zaten aktarılmış oturumlar (`kayit_id` aynı) atlanır, yani iki kez çalıştırmak kayıt çoğaltmaz.
+Kimlik numaraları ortakta yeniden verilir. SQLite dosyası yedek olarak yerinde kalır.
 
 ## Görüntü işleme
 
