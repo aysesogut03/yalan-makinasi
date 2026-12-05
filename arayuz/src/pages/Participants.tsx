@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Search, UserPlus, X, Play } from 'lucide-react';
 import { participantService } from '../services/api';
-import { olcumOturumuAc } from '../services/soruPlani';
+import { olcumHazirla } from '../services/soruPlani';
 
 export type Katilimci = {
   id: number;
@@ -35,7 +35,7 @@ export const Participants: React.FC<ParticipantsProps> = ({ onGoToMeasure }) => 
     setOlcumBaslayan(katilimciId);
     setOlcumHatasi('');
     try {
-      await olcumOturumuAc(katilimciId);
+      await olcumHazirla(katilimciId);
       onGoToMeasure?.();
     } catch (err) {
       console.error('Ölçüm oturumu açılamadı:', err);

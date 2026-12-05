@@ -10,3 +10,5 @@ backend/yalan_makinesi.db
 backend/.env
 .env
 backend/ayarlar.json
+backend/sinyal_onbellek/
+backend/goruntu_sunucusu.log

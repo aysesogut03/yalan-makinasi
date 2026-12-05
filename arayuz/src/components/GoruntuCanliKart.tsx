@@ -1,6 +1,7 @@
 import React from 'react';
 import { ScanFace, Eye, EyeOff, Smile, Hand } from 'lucide-react';
 import { dokunmaMetni, skorSeviyesi, useGoruntuStream } from '../services/goruntu';
+import { KameraAcilis } from '../services/api';
 
 // Yarım daire gösterge: ifade hareketliliği skoru (0-1)
 export const SkorGostergesi: React.FC<{ skor: number | null; kucuk?: boolean }> = ({ skor, kucuk }) => {
@@ -33,15 +34,23 @@ export const SkorGostergesi: React.FC<{ skor: number | null; kucuk?: boolean }> 
 };
 
 // Canlı Ölçüm sayfasındaki görüntü işleme şeridi. Görüntü sunucusu kapalıysa tek satır gösterir.
-export const GoruntuCanliKart: React.FC<{ onGoToVision?: () => void }> = ({ onGoToVision }) => {
+// acilis: "Ölçümü Başlat"ta backend'in kamerayı açma sonucu (açılıyor / açılamadı ve nedeni).
+export const GoruntuCanliKart: React.FC<{ onGoToVision?: () => void; acilis?: KameraAcilis | null }> = ({ onGoToVision, acilis }) => {
   const { son, baglanti } = useGoruntuStream(true);
   const v = son?.vision;
 
   if (baglanti !== 'bagli' || !son || !v) {
+    const aciliyor = acilis && acilis.durum !== 'acilamadi';
     return (
-      <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-gray-100 bg-white px-5 py-3 text-xs text-gray-400 shadow-card">
-        <ScanFace size={16} className="text-gray-300" />
-        Görüntü işleme kapalı: yüz değerleri bu oturuma kaydedilmeyecek.
+      <div className={`flex flex-wrap items-center gap-3 rounded-2xl border px-5 py-3 text-xs shadow-card ${
+        acilis?.durum === 'acilamadi' ? 'border-rose-200 bg-rose-50 text-rose-700' : 'border-gray-100 bg-white text-gray-400'
+      }`}>
+        <ScanFace size={16} className={aciliyor ? 'animate-pulse text-brand-orange' : 'text-gray-300'} />
+        {aciliyor
+          ? 'Kamera açılıyor… Görüntü kalibrasyonu kamera hazır olunca kendiliğinden başlayacak.'
+          : acilis?.durum === 'acilamadi'
+            ? <span><b>Kamera açılamadı:</b> {acilis.hata} Ölçüm kamerasız sürer; yüz değerleri kaydedilmez.</span>
+            : 'Görüntü işleme kapalı: yüz değerleri bu oturuma kaydedilmeyecek.'}
         {onGoToVision && (
           <button onClick={onGoToVision} className="ml-auto font-bold text-brand-orange hover:underline cursor-pointer">
             Görüntü İşleme

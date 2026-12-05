@@ -44,8 +44,30 @@ export const planOlustur = (notr: string[], kontrol: string[], asil: string[]): 
 
 export const VARSAYILAN_PLAN = planOlustur(NOTR_SORULAR, KONTROL_SORULAR, ASIL_SORULAR);
 
-/** Katılımcı için oturum açar, soru planını kaydeder ve Canlı Ölçüm için aktif oturumu ayarlar. */
-export async function olcumOturumuAc(katilimciId: number, plan?: PlanliSoru[], notlar?: string) {
+const BEKLEYEN_ANAHTARI = 'bekleyenOlcum';
+
+/** Canlı Ölçüm'de "Ölçümü Başlat"ı bekleyen hazırlık: katılımcı ve soru planı. */
+export interface BekleyenOlcum {
+  katilimci_id: number;
+  plan: PlanliSoru[];
+  notlar: string;
+}
+
+export const bekleyenOlcum = (): BekleyenOlcum | null => {
+  try {
+    const ham = sessionStorage.getItem(BEKLEYEN_ANAHTARI);
+    return ham ? (JSON.parse(ham) as BekleyenOlcum) : null;
+  } catch {
+    return null;
+  }
+};
+
+/**
+ * Katılımcıyı ve soru planını Canlı Ölçüm için hazırlar. Veri tabanına henüz bir şey yazılmaz:
+ * oturum, Canlı Ölçüm'de "Ölçümü Başlat"a basınca açılır (bekleyenOlcumuAc). Böylece vazgeçilen
+ * hazırlıklar "devam" durumunda yarım oturum olarak kalmaz.
+ */
+export async function olcumHazirla(katilimciId: number, plan?: PlanliSoru[], notlar?: string) {
   if (!plan) {
     // Plan verilmediyse Ayarlar sayfasındaki hazır sorular (backend kapalıysa varsayılanlar)
     try {
@@ -56,13 +78,29 @@ export async function olcumOturumuAc(katilimciId: number, plan?: PlanliSoru[], n
     }
     if (!plan.length) plan = VARSAYILAN_PLAN;
   }
-  const sonuc = await sessionService.createSession({
+  const bekleyen: BekleyenOlcum = {
     katilimci_id: katilimciId,
-    test_adi: 'Poligraf Biyosinyal Oturumu',
+    plan,
     notlar: notlar ?? `Hazırlanan soru sayısı: ${plan.length}`,
+  };
+  sessionStorage.removeItem('aktifOturumId');
+  sessionStorage.setItem(BEKLEYEN_ANAHTARI, JSON.stringify(bekleyen));
+  return bekleyen;
+}
+
+/** Bekleyen hazırlık için oturumu veri tabanında açar ve Canlı Ölçüm'ün aktif oturumu yapar. */
+export async function bekleyenOlcumuAc(): Promise<string | null> {
+  const bekleyen = bekleyenOlcum();
+  if (!bekleyen) return null;
+  const sonuc = await sessionService.createSession({
+    katilimci_id: bekleyen.katilimci_id,
+    test_adi: 'Poligraf Biyosinyal Oturumu',
+    notlar: bekleyen.notlar,
   });
   const kayitId: string = sonuc?.data?.kayit_id ?? '';
+  if (!kayitId) return null;
+  sessionStorage.setItem(soruPlaniAnahtari(kayitId), JSON.stringify(bekleyen.plan));
   sessionStorage.setItem('aktifOturumId', kayitId);
-  sessionStorage.setItem(soruPlaniAnahtari(kayitId), JSON.stringify(plan));
-  return sonuc.data;
+  sessionStorage.removeItem(BEKLEYEN_ANAHTARI);
+  return kayitId;
 }

@@ -31,6 +31,10 @@ TEPKI_BAS, TEPKI_SON = 1.0, 10.0
 TEPKI_Z_ESIGI = 1.0
 SKOR_STD_TABANI = 0.05     # ifade skoru neredeyse sabitse küçük dalgalanma "tepki" sayılmasın
 KIRPMA_STD_TABANI = 3.0    # kırpma/dk için aynı amaç
+# Bakış kaçırma: her satır son 10 sn'deki kaçırma sayısıdır; sorudan ~10 sn sonraki satır tam
+# olarak soru anından sonraki 10 sn'yi sayar.
+BAKIS_GECIKME, BAKIS_TOLERANS = 10.0, 1.5
+BAKIS_STD_TABANI = 0.5
 
 
 def _satira_cevir(mesaj: dict) -> dict | None:
@@ -72,6 +76,7 @@ class GoruntuIstemcisi:
         self._oturum_id: int | None = None
         self._tampon: list[dict] = []
         self._kayitli = 0
+        self._kalibrasyon_istegi = False   # kamera hazır olunca kalibrasyon başlatılacak
         self._kilit = threading.Lock()
         self._dur = threading.Event()
         self._is = None
@@ -102,6 +107,7 @@ class GoruntuIstemcisi:
             "video_url": f"{self.adres}/video",
             "kayit_oturum_id": self._oturum_id,
             "kaydedilen": self._kayitli,
+            "kalibrasyon_bekliyor": self._kalibrasyon_istegi,
             "son": self.son if self.bagli else None,
             "sunucu_acik": time.time() - self._sunucu_alinma < BAGLI_SAYILMA,
             "hata": self.hata if time.time() - self._sunucu_alinma < BAGLI_SAYILMA else None,
@@ -125,6 +131,10 @@ class GoruntuIstemcisi:
         self.bosalt()
         with self._kilit:
             self._oturum_id = None
+
+    def kalibrasyon_iste(self):
+        """Kamera değer vermeye başlayınca (gerekirse açılmasını bekleyerek) kalibrasyonu başlatır."""
+        self._kalibrasyon_istegi = True
 
     def kalibre_et(self) -> bool:
         try:
@@ -151,6 +161,8 @@ class GoruntuIstemcisi:
             if mesaj is not None and mesaj.get("tur") == "goruntu":
                 self.son = mesaj
                 self._son_alinma = time.time()
+                if self._kalibrasyon_istegi and self.kalibre_et():
+                    self._kalibrasyon_istegi = False
                 if mesaj.get("t") != self._son_t:      # aynı değeri iki kez yazma
                     self._son_t = mesaj.get("t")
                     self._kaydet(mesaj)
@@ -204,7 +216,8 @@ def oturumu_analiz_et(oturum: dict, satirlar: list[dict]) -> dict:
 
     Normal değerler: ilk asıl sorudan önceki geçerli satırlar (dinlenme, nötr ve kontrol
     soruları). Asıl soru yoksa bütün oturum. Tepki: sorudan 1-10 sn sonraki ortalama ifade
-    skorunun normalden z-skoru olarak sapması.
+    skorunun ya da soru sonrası 10 sn'deki
+    göz kaçırma sayısının normalden z-skoru olarak sapması (hangisi büyükse).
     """
     bas = oturum["baslangic"]
     sorular = oturum.get("sorular") or []
@@ -226,6 +239,8 @@ def oturumu_analiz_et(oturum: dict, satirlar: list[dict]) -> dict:
     n_skor_std = _std(s["ifade_skoru"] for s in normal_satir)
     n_kirpma = _ort(s["kirpma_dk"] for s in normal_satir)
     n_kirpma_std = _std(s["kirpma_dk"] for s in normal_satir)
+    n_bakis = _ort(s["bakis_kacirma"] for s in normal_satir)
+    n_bakis_std = _std(s["bakis_kacirma"] for s in normal_satir)
 
     soru_sonuclari = []
     for q in sorular:
@@ -239,6 +254,15 @@ def oturumu_analiz_et(oturum: dict, satirlar: list[dict]) -> dict:
         kirpma_z = None
         if kirpma is not None and n_kirpma is not None:
             kirpma_z = (kirpma - n_kirpma) / max(n_kirpma_std or 0, KIRPMA_STD_TABANI)
+        # Soru anından sonraki 10 sn'de kaç kez göz kaçırdı, kişinin normaline göre
+        bakis_z = None
+        aday = [s for s in gecerli if abs(s["t"] - q["t"] - BAKIS_GECIKME) <= BAKIS_TOLERANS
+                and isinstance(s["bakis_kacirma"], (int, float))]
+        if aday and n_bakis is not None:
+            en_yakin = min(aday, key=lambda s: abs(s["t"] - q["t"] - BAKIS_GECIKME))
+            bakis_z = (en_yakin["bakis_kacirma"] - n_bakis) / max(n_bakis_std or 0, BAKIS_STD_TABANI)
+        # Görüntü tepkisi: ifade hareketliliği ya da göz kaçırma, hangisi normalden daha çok saptıysa
+        tepki_z = max((x for x in (z, bakis_z) if x is not None), default=None)
         jestler = [s["bas_jesti"] for s in pencere if s.get("bas_jesti")]
         bolgeler = [s["dokunma_bolgesi"] for s in pencere if s.get("yuze_dokunma") and s.get("dokunma_bolgesi")]
         uyarilar = []
@@ -255,13 +279,15 @@ def oturumu_analiz_et(oturum: dict, satirlar: list[dict]) -> dict:
             "ifade_z": _yuvarla(z, 2),
             "kirpma_dk": _yuvarla(kirpma, 1),
             "kirpma_z": _yuvarla(kirpma_z, 2),
+            "bakis_z": _yuvarla(bakis_z, 2),
+            "tepki_z": _yuvarla(tepki_z, 2),
             "bakis_kacirma": max((s["bakis_kacirma"] or 0 for s in pencere), default=None),
             "mikro_ifade": max((s["mikro_ifade"] or 0 for s in pencere), default=None),
             "yuze_dokunma": any(s.get("yuze_dokunma") for s in pencere),
             "dokunma_bolgesi": bolgeler[-1] if bolgeler else None,
             "bas_jesti": jestler[-1] if jestler else None,
             "yuz_orani": _yuvarla(len(gecerli_p) / len(pencere), 2) if pencere else None,
-            "tepki_var": None if z is None else z >= TEPKI_Z_ESIGI,
+            "tepki_var": None if tepki_z is None else tepki_z >= TEPKI_Z_ESIGI,
             "uyarilar": uyarilar,
         })
 
@@ -272,6 +298,7 @@ def oturumu_analiz_et(oturum: dict, satirlar: list[dict]) -> dict:
         "normal": {
             "ifade_skoru": _yuvarla(n_skor), "ifade_skoru_std": _yuvarla(n_skor_std),
             "kirpma_dk": _yuvarla(n_kirpma, 1), "kirpma_dk_std": _yuvarla(n_kirpma_std, 1),
+            "bakis_kacirma": _yuvarla(n_bakis, 2), "bakis_kacirma_std": _yuvarla(n_bakis_std, 2),
             "satir": len(normal_satir),
         },
         "ortalama": {

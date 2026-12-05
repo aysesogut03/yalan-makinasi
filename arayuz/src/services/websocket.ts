@@ -4,6 +4,8 @@ export interface OlcumData {
   timestamp: number;
   heartRate: number | null;   // Parmak nabız sensöründe değilse null
   gsr: number;
+  elektrot: boolean | null;   // GSR elektrotları parmakta mı (backend eski sürümse null)
+  alinma: number;             // bu bilgisayarda alındığı an (ms); veri kesilince bayat sayılır
 }
 
 export type BaglantiDurumu = 'baglaniyor' | 'bagli' | 'kapali';
@@ -44,6 +46,8 @@ export function useOlcumStream(active: boolean = true) {
             timestamp: m.timestamp,
             heartRate: sayiYaDaNull(m.heartRate),
             gsr: m.gsr,
+            elektrot: typeof m.elektrot === 'boolean' ? m.elektrot : null,
+            alinma: Date.now(),
           };
           setData((prev) => [...prev.slice(-(MAX_NOKTA - 1)), nokta]);
         } catch {

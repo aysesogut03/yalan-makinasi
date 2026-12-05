@@ -46,13 +46,22 @@ Tablolar yoksa backend açılışta kendisi oluşturur.
 | `katilimcilar` | ad, soyad, yaş, cinsiyet, notlar |
 | `oturumlar` | katılımcı, başlangıç/bitiş, süre, ortalama nabız ve GSR, normal (kalibrasyon) değerleri, yalan oranı, yalan skoru, ham verinin CSV klasörü (`klasor_adi`) |
 | `sorular` | oturum, sıra, metin, tür (`notr` / `kontrol` / `asil`), sorulduğu an (`t`), cevap, GSR ve nabız tepkisi, skor, tepki var mı |
+| `veri_seti` | biten her ölçüm için tek satır (`veri_seti.py`, analizden sonra yazılır): yaş, cinsiyet, kalibrasyon süresi ve ortalama GSR / nabız (± sapma), soru sayıları (nötr / kontrol / asıl), kaç soruya DOĞRU / ŞÜPHELİ / YALAN damgası vuruldu ve kaçı ölçülemedi (asıl sorular ayrıca), evet / hayır cevap sayıları, yalan oranı ve skoru, analiz yapılamadıysa nedeni. Excel için: `GET /api/veri-seti.csv` |
 | `goruntu_olcumleri` | oturum boyunca saniyede bir görüntü işleme değeri: yüz var mı, ifade skoru, göz kırpma, bakış kaçırma, mikro ifade, yüze dokunma, baş jesti, hareket |
 
 Şema `veritabani.py` içinde tanımlıdır. Zamanlar Unix saniyesidir ve veri hattının CSV'lerindeki
 `t` sütunuyla aynı saattir.
 
-**Ham sinyaller** (saniyede 50 GSR ölçümü, kalp atımları) veri tabanında değil, ölçümün yapıldığı
-bilgisayarda `veri_hatti/kayitlar/<tarih-saat>/` klasöründe CSV olarak durur.
+**Ham sinyaller** (saniyede 50 GSR ölçümü, ivme/jiroskop, kalp atımları) önce ölçümün yapıldığı
+bilgisayarda `veri_hatti/kayitlar/<tarih-saat>/` klasörüne CSV olarak yazılır. Oturum bitince oturum
+aralığındaki satırlar sıkıştırılıp `oturum_sinyalleri` tablosuna da yüklenir (`sinyal_arsivi.py`).
+Ekipten biri başka bilgisayarda ölçülmüş bir oturumu açtığında grafik ve analiz bu kopyayı indirip
+`backend/sinyal_onbellek/` altında kullanır. Bu özellikten önce yapılmış ya da yüklemesi başarısız
+olmuş oturumlar, ölçümün yapıldığı bilgisayarda backend bir sonraki açılışında kendiliğinden yüklenir.
+
+| Tablo | İçerik |
+|---|---|
+| `oturum_sinyalleri` | oturum başına bir satır: `olcumler.csv`, `atimlar.csv`, `olaylar.csv` (oturum ±30 sn) ve `oturum.json`, gzip'li JSON |
 
 ## Güvenlik
 
@@ -82,6 +91,25 @@ Backend, görüntü işleme sunucusunu (`goruntu_isleme/server.py`, kapı 8001) 
 (`goruntu.py`). Sunucu kapalıysa backend normal çalışır, yalnızca görüntü değerleri boş kalır.
 Adres değişecekse `backend/.env`'ye `GORUNTU_URL=http://127.0.0.1:8001` yazılır.
 
+**Kamera kendiliğinden açılır:** Canlı Ölçüm'de "Ölçümü Başlat"a basılınca (`POST
+/api/oturumlar/kayit/{kayit_id}/baslat`) sunucu çalışmıyorsa backend onu `goruntu_isleme/.venv`
+ile önizleme penceresi olmadan başlatır (`goruntu_sureci.py`), kamera hazır olunca görüntü
+kalibrasyonunu (45 sn) başlatır. Ölçüm bitince yalnızca kendi açtığı sunucuyu kapatır; `baslat.py
+--goruntu` ile açılmış sunucuya dokunmaz. Kamera numarası `.env`'de `GORUNTU_KAMERA` (varsayılan 0);
+sunucunun çıktısı `backend/goruntu_sunucusu.log`'a yazılır. Kurulum: `python3 baslat.py --kur --goruntu`.
+
+## Kalibrasyon
+
+Canlı Ölçüm'de kalibrasyon süresi (Ayarlar → Kalibrasyon, varsayılan 60 sn) yalnızca sinyal temizken
+işler: veri geliyor, GSR elektrotları parmakta (`elektrot`, canlı akışta) ve nabız alınıyor. Elektrot
+takıldıktan sonra GSR'ın oturması için 5 sn beklenir; sinyal birkaç saniyeden uzun kesilirse sayım baştan
+başlar. Nabız sensörü çalışmıyorsa operatör "Nabız olmadan devam et" diyebilir. Süre dolunca aralık
+`POST /api/oturumlar/kayit/{kayit_id}/kalibrasyon` ile `oturumlar.kalibrasyon_bas/son`'a yazılır ve
+`analiz.py` kişinin normal değerlerini yalnızca bu aralıktan hesaplar. İlk soru kalibrasyon bitince açılır.
+
+Oturum veri tabanına "Ölçüme geç"te değil "Ölçümü Başlat"ta yazılır. Eskiden kalan sorusuz yarım
+oturumlar için: `.venv/bin/python yarim_oturumlar.py` (listeler), `--sil` (siler).
+
 | Uç | Ne yapar |
 |---|---|
 | `GET /api/goruntu/durum` | bağlı mı, hangi oturuma kaydediyor, son değerler |
@@ -89,8 +117,10 @@ Adres değişecekse `backend/.env`'ye `GORUNTU_URL=http://127.0.0.1:8001` yazıl
 | `WS /ws/goruntu` | arayüz için saniyede bir aynı durum |
 | `GET /api/oturumlar/{id}/goruntu` | oturumun görüntü zaman serisi ve soru soru görüntü tepkisi |
 
-Görüntü tepkisi: sorudan 1-10 sn sonraki ortalama ifade skorunun, ilk asıl sorudan önceki
-normal değere göre z-skoru. Bu z-skoru `analiz.py`'deki soru skoruna katılır:
+Görüntü tepkisi: sorudan 1-10 sn sonraki ortalama ifade skorunun ya da sorudan sonraki 10 sn'deki
+göz kaçırma sayısının, ilk asıl sorudan önceki normal değere göre z-skoru (hangisi büyükse). Bu
+yüzden canlı soru sonucu soru sorulduktan 11 sn sonra çıkar. Görüntü z'si tek başına eşiği
+(`tepki_esigi`) geçerse soru en az ŞÜPHELİ damgası alır. Bu z-skoru `analiz.py`'deki soru skoruna katılır:
 `0.55 × GSR z + 0.25 × nabız z + 0.20 × görüntü z`. Ölçülemeyen sinyal çıkarılır ve kalan
 ağırlıklar yeniden ölçeklenir (görüntü kapalıysa eskisi gibi yalnızca GSR ve nabız). Görüntü,
 GSR ve nabız ikisi de yoksa tek başına karar vermez.

@@ -1,23 +1,29 @@
 import React, { useEffect, useState } from 'react';
-import { MessageCircleQuestion, Send, SkipForward, Timer, CheckCircle2, Plus, Pencil, Trash2, Check } from 'lucide-react';
-import { sessionService, PlanliSoru, Soru, SoruTuru, soruPlaniAnahtari } from '../services/api';
+import { MessageCircleQuestion, Send, SkipForward, Timer, CheckCircle2, Plus, Pencil, Trash2, Check, Loader2 } from 'lucide-react';
+import { sessionService, PlanliSoru, Soru, SoruSonucu, SoruTuru, soruPlaniAnahtari } from '../services/api';
+import { KararRozeti } from './KararRozeti';
+import { SoruSonucKarti } from './SoruSonucKarti';
 import { VARSAYILAN_PLAN } from '../services/soruPlani';
 import { useAyarlar } from '../services/ayarlar';
 
 // Soru sorma paneli. Yeni Oturum'da hazırlanan sorular (nötr, kontrol ve asıl, karışık sırada)
-// sırayla gelir; yazmak gerekmez. İlk soru 60 sn'lik kalibrasyondan, sonrakiler bir önceki
-// sorudan 15 sn sonra açılır. "Soruyu sor"a basıldığı an bilgisayar saatiyle kaydedilir; bu zaman
+// sırayla gelir; yazmak gerekmez. İlk soru kalibrasyon bitince (Canlı Ölçüm, services/kalibrasyon.ts:
+// sinyal temizken geçen süre), sonrakiler bir önceki sorudan 15 sn sonra açılır. "Soruyu sor"a basıldığı an bilgisayar saatiyle kaydedilir; bu zaman
 // veri hattının CSV'lerindeki "t" ile aynı saattir, böylece her sorudan sonraki GSR ve nabız
 // tepkisi bulunabilir. Ölçüm sırasında sıradaki sorular düzenlenebilir, silinebilir ve yeni soru
 // eklenebilir. Hazır sorular bitince oturum durmaz: operatör Durdur'a basana kadar soru sorulabilir.
+// Her sorunun sonucu, tepki penceresi kapanınca (~9 sn) backend'den alınıp sorunun yanında
+// gösterilir: asıl sorularda Doğru / Şüpheli / Yalan, diğerlerinde tepki var / yok. Bu anlık
+// sonuç o ana kadarki ölçümlerle hesaplanır; Durdur'dan sonra Oturum Özeti bütün oturumu
+// yeniden analiz eder, kesin sonuç oradadır.
 
 interface SoruPaneliProps {
   running: boolean;
   elapsed: number;
+  kalibrasyonTamam: boolean;   // ilk soru ancak kalibrasyon bitince açılır
 }
 
-// Varsayılanlar; Ayarlar sayfasından değiştirilebilir (backend kapalıysa bunlar kullanılır)
-const VARSAYILAN_DINLENME_SN = 60;      // Kalibrasyon: ilk sorudan önce sakin bekleme
+// Varsayılan; Ayarlar sayfasından değiştirilebilir (backend kapalıysa bu kullanılır)
 const VARSAYILAN_SORU_ARALIGI_SN = 15;  // GSR tepkisi birkaç saniyede başlar ve yavaş söner; tepkiler karışmasın
 
 
@@ -65,10 +71,9 @@ const TurSecici: React.FC<{ deger: SoruTuru; degistir: (t: SoruTuru) => void; ka
   </div>
 );
 
-export const SoruPaneli: React.FC<SoruPaneliProps> = ({ running, elapsed }) => {
+export const SoruPaneli: React.FC<SoruPaneliProps> = ({ running, elapsed, kalibrasyonTamam }) => {
   const kayitId = sessionStorage.getItem('aktifOturumId');
   const ayarlar = useAyarlar();
-  const DINLENME_SN = ayarlar?.olcum.kalibrasyon_sn ?? VARSAYILAN_DINLENME_SN;
   const SORU_ARALIGI_SN = ayarlar?.olcum.soru_araligi_sn ?? VARSAYILAN_SORU_ARALIGI_SN;
   const [plan, setPlan] = useState<PlanliSoru[]>(() => planiOku(kayitId));
   const [siradaki, setSiradaki] = useState(0);  // plandaki sıradaki sorunun yeri
@@ -79,6 +84,7 @@ export const SoruPaneli: React.FC<SoruPaneliProps> = ({ running, elapsed }) => {
   const [duzenMetin, setDuzenMetin] = useState('');
   const [hata, setHata] = useState('');
   const [gonderiliyor, setGonderiliyor] = useState(false);
+  const [sonuclar, setSonuclar] = useState<Record<number, SoruSonucu>>({});
 
   // Yeni bir oturum açılınca ("Ölçüme geç") plan baştan yüklenir. Durdur'a basılınca
   // (kayitId silinir) sorulan sorular ekranda kalır.
@@ -87,8 +93,38 @@ export const SoruPaneli: React.FC<SoruPaneliProps> = ({ running, elapsed }) => {
     setPlan(planiOku(kayitId));
     setSiradaki(0);
     setSorular([]);
+    setSonuclar({});
     setDuzenlenen(null);
   }, [kayitId]);
+
+  // Sonucu henüz gelmemiş sorular için backend'e 2 sn'de bir sorulur. Sonuç (ya da hata)
+  // gelince o soru için bir daha sorulmaz.
+  const bekleyenler = sorular.filter((q) => {
+    const d = sonuclar[q.sira]?.durum;
+    return d !== 'hazir' && d !== 'hata';
+  }).map((q) => q.sira);
+  const bekleyenAnahtar = bekleyenler.join(',');
+  useEffect(() => {
+    if (!kayitId || !bekleyenler.length) return;
+    let iptal = false;
+    const sor = async () => {
+      for (const sira of bekleyenler) {
+        try {
+          const sonuc = await sessionService.getQuestionResult(kayitId, sira);
+          if (!iptal) setSonuclar((s) => ({ ...s, [sira]: sonuc }));
+        } catch (err) {
+          console.error('Soru sonucu alınamadı:', err);
+        }
+      }
+    };
+    sor();
+    const zamanlayici = setInterval(sor, 2000);
+    return () => {
+      iptal = true;
+      clearInterval(zamanlayici);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [kayitId, bekleyenAnahtar]);
 
   // Plan değişiklikleri sayfa yenilense de kaybolmasın
   const planiDegistir = (f: (p: PlanliSoru[]) => PlanliSoru[]) =>
@@ -100,11 +136,12 @@ export const SoruPaneli: React.FC<SoruPaneliProps> = ({ running, elapsed }) => {
 
   const kapali = !running || !kayitId;
 
-  // Bekleme: ilk soru kalibrasyondan, sonrakiler son sorudan belli bir süre sonra
+  // Bekleme: ilk soru kalibrasyon bitince, sonrakiler son sorudan belli bir süre sonra
   const sonSoru = sorular[sorular.length - 1];
   const gecen = sonSoru?.sure_sn != null ? elapsed - sonSoru.sure_sn : null;
-  const kalanSn = !running ? null
-    : !sonSoru ? Math.max(0, DINLENME_SN - elapsed)
+  const kalibrasyonBekleniyor = running && !sonSoru && !kalibrasyonTamam;
+  const kalanSn = !running || kalibrasyonBekleniyor ? null
+    : !sonSoru ? 0
     : Math.max(0, Math.ceil(SORU_ARALIGI_SN - (gecen ?? SORU_ARALIGI_SN)));
   const hazir = !kapali && kalanSn === 0;
   const planBitti = siradaki >= plan.length;
@@ -186,10 +223,10 @@ export const SoruPaneli: React.FC<SoruPaneliProps> = ({ running, elapsed }) => {
   let durumMetni = '';
   if (!kayitId) durumMetni = 'Soru sormak için önce Yeni Oturum ekranından katılımcı seçip "Ölçüme geç" ile başlayın.';
   else if (!running) durumMetni = 'Sorular, ölçümü başlatınca sırayla gelecek.';
-  else if (!sonSoru && kalanSn) durumMetni = `Kalibrasyon: kişi sakin otursun, konuşmasın. İlk soru ${kalanSn} sn sonra açılacak.`;
+  else if (kalibrasyonBekleniyor) durumMetni = 'Kalibrasyon sürüyor: ilk soru kalibrasyon bitince açılacak (yukarıdaki kart).';
   else if (kalanSn) durumMetni = `Bir önceki sorunun tepkisi bekleniyor. Sıradaki soru ${kalanSn} sn sonra açılacak.`;
 
-  const ilerleme = !sonSoru ? 1 - (kalanSn ?? DINLENME_SN) / DINLENME_SN : 1 - (kalanSn ?? SORU_ARALIGI_SN) / SORU_ARALIGI_SN;
+  const ilerleme = !sonSoru ? (kalibrasyonTamam ? 1 : 0) : 1 - (kalanSn ?? SORU_ARALIGI_SN) / SORU_ARALIGI_SN;
 
   return (
     <div className="rounded-3xl border border-gray-100 bg-white p-6 shadow-card">
@@ -200,6 +237,9 @@ export const SoruPaneli: React.FC<SoruPaneliProps> = ({ running, elapsed }) => {
           {Math.min(siradaki, plan.length)}/{plan.length} hazır soru · {sorular.length} soru soruldu
         </span>
       </div>
+
+      {/* Son sorulan sorunun sonucu: büyük, tepki penceresi kapanınca Doğru / Şüpheli / Yalan */}
+      {sonSoru && <SoruSonucKarti soru={sonSoru} sonuc={sonuclar[sonSoru.sira]} />}
 
       {/* Sıradaki soru */}
       {mevcut ? (
@@ -379,7 +419,30 @@ export const SoruPaneli: React.FC<SoruPaneliProps> = ({ running, elapsed }) => {
                 <span className="w-6 font-mono text-xs text-gray-400">{q.sira}.</span>
                 <span className="font-mono text-xs tabular-nums text-gray-400">{zaman(q.sure_sn)}</span>
                 <span className={`rounded-md px-2 py-0.5 text-[10px] font-bold uppercase ${TUR_RENGI[q.tur]}`}>{etiket(q.tur)}</span>
-                <span className="min-w-0 flex-1 text-brand-navy">{q.metin}</span>
+                <span className="min-w-0 flex-1 text-brand-navy">
+                  {q.metin}
+                  {(() => {
+                    const r = sonuclar[q.sira];
+                    if (r?.durum === 'hata') return <span className="block text-[11px] text-rose-600">{r.mesaj}</span>;
+                    if (r?.durum === 'hazir' && r.uyarilar.length > 0)
+                      return <span className="block text-[11px] text-amber-700">{r.uyarilar[0]}</span>;
+                    return null;
+                  })()}
+                </span>
+                <span className="w-28 text-right">
+                  {(() => {
+                    const r = sonuclar[q.sira];
+                    if (r?.durum === 'hazir') return <KararRozeti tur={r.tur} karar={r.karar} tepkiVar={r.tepki_var} skor={r.skor} />;
+                    if (r?.durum === 'hata') return <span className="text-xs text-gray-400">Hesaplanamadı</span>;
+                    if (!kayitId) return null;
+                    return (
+                      <span className="inline-flex items-center gap-1 text-[11px] text-gray-400">
+                        <Loader2 size={12} className="animate-spin" />
+                        {r?.durum === 'bekleniyor' ? `${r.kalan_sn} sn` : 'Ölçülüyor'}
+                      </span>
+                    );
+                  })()}
+                </span>
                 <div className="flex gap-1">
                   {(['evet', 'hayir'] as const).map((c) => (
                     <button
