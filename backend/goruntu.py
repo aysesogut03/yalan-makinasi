@@ -66,6 +66,8 @@ class GoruntuIstemcisi:
         self.adres = adres
         self.son: dict | None = None
         self.hata: str | None = None        # görüntü sunucusu açık ama kamera açılamadıysa nedeni
+        # Kamera kaynağı: "kamera" (bilgisayar), "adres" (telefon uygulaması), "tarayici" (telefonun tarayıcısı)
+        self.kaynak: dict = {"kaynak": None, "telefon_url": None, "telefon_bagli": None}
         self._sunucu_alinma = 0.0
         self._son_alinma = 0.0
         self._son_t = None
@@ -105,6 +107,9 @@ class GoruntuIstemcisi:
             "son": self.son if self.bagli else None,
             "sunucu_acik": time.time() - self._sunucu_alinma < BAGLI_SAYILMA,
             "hata": self.hata if time.time() - self._sunucu_alinma < BAGLI_SAYILMA else None,
+            **(self.kaynak if time.time() - self._sunucu_alinma < BAGLI_SAYILMA
+               else {"kaynak": None, "telefon_url": None, "telefon_bagli": None}),
+            "telefon_qr_url": f"{self.adres}/telefon-qr.png",
         }
 
     # --- kayıt ---
@@ -147,7 +152,10 @@ class GoruntuIstemcisi:
             mesaj = self._oku()
             if mesaj is not None:
                 self._sunucu_alinma = time.time()
-                self.hata = mesaj.get("hata") if mesaj.get("status") == "kamera_yok" else None
+                self.hata = mesaj.get("hata") if mesaj.get("status") in ("kamera_yok", "telefon_bekleniyor") else None
+                self.kaynak = {k: mesaj.get(k) for k in ("kaynak", "telefon_url", "telefon_bagli")}
+                if mesaj.get("status") == "telefon_bekleniyor":
+                    self.son, self._son_alinma = None, 0.0   # telefon koptuysa eski değerler canlıymış gibi gösterilmez
             if mesaj is not None and mesaj.get("tur") == "goruntu":
                 self.son = mesaj
                 self._son_alinma = time.time()

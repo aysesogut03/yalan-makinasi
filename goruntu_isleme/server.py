@@ -27,7 +27,7 @@ import numpy as np
 import uvicorn
 from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import StreamingResponse
+from fastapi.responses import Response, StreamingResponse
 from pydantic import BaseModel
 
 from guided import Guided
@@ -69,9 +69,38 @@ def post_sensors(d: SensorData):
     return {"ok": True}
 
 
+# Kameranın nereden geldiği: arayüz telefon adresini ve QR kodunu buradan gösterir
+kaynak = {"kaynak": "kamera", "telefon_url": None, "telefon": None}
+TELEFON_ZAMAN_ASIMI = 3.0      # bu kadar süre kare gelmezse telefon "bağlı değil" sayılır
+
+
+def kaynak_bilgisi():
+    k = {"kaynak": kaynak["kaynak"], "telefon_url": kaynak["telefon_url"]}
+    cam = kaynak["telefon"]
+    if cam is not None:
+        k["telefon_bagli"] = cam.bagli > 0 and time.time() - cam.son_kare < TELEFON_ZAMAN_ASIMI
+    return k
+
+
+def guncel():
+    return {**latest, **kaynak_bilgisi()}
+
+
 @app.get("/latest")
 def get_latest():
-    return latest
+    return guncel()
+
+
+@app.get("/telefon-qr.png")
+def telefon_qr():
+    """Telefonla okutulacak QR kodu (yalnızca --camera tarayici ile)."""
+    if not kaynak["telefon_url"]:
+        raise HTTPException(status_code=404, detail="Telefon kamerası kullanılmıyor")
+    qr = cv2.QRCodeEncoder.create().encode(kaynak["telefon_url"])
+    qr = cv2.resize(qr, None, fx=8, fy=8, interpolation=cv2.INTER_NEAREST)
+    qr = cv2.copyMakeBorder(qr, 32, 32, 32, 32, cv2.BORDER_CONSTANT, value=255)
+    ok, png = cv2.imencode(".png", qr)
+    return Response(png.tobytes(), media_type="image/png", headers={"Cache-Control": "no-store"})
 
 
 @app.post("/label")
@@ -115,7 +144,7 @@ async def ws(sock: WebSocket):
     await sock.accept()
     try:
         while True:
-            await sock.send_text(json.dumps(latest))
+            await sock.send_text(json.dumps(guncel()))
             await asyncio.sleep(1)
     except (WebSocketDisconnect, RuntimeError):
         pass
@@ -461,10 +490,15 @@ def main():
 
     tarayici = args.camera.strip() == "tarayici"
     adres_mi = not tarayici and not args.camera.strip().isdigit()
+    if adres_mi:
+        kaynak["kaynak"] = "adres"
     tarayici_kamera = None
     if tarayici:                                 # telefon sayfayı açınca kareler gelmeye başlar
         tarayici_kamera = phone.BrowserCamera()
         url = phone.start(tarayici_kamera, args.phone_port)
+        kaynak.update(kaynak="tarayici", telefon_url=url, telefon=tarayici_kamera)
+        latest = {"status": "telefon_bekleniyor", "t": time.time(),
+                  "hata": "Telefon bağlı değil: telefonda adresi açın ya da QR kodu okutun."}
         print(f"\nTelefonda (aynı Wi-Fi) şu adresi açın:\n  {url}\n"
               "İlk açılışta 'bağlantı gizli değil' uyarısı çıkar: Gelişmiş > Devam et.\n", flush=True)
 
@@ -535,6 +569,11 @@ def main():
             elif cv2.waitKey(10) & 0xFF == ord("q"):
                 break                    # kare beklerken pencere "yanıt vermiyor"a düşmesin
             if tarayici:                 # telefon sayfası kapalı: yeniden açılacak kamera yok
+                if time.time() - son_kare > TELEFON_ZAMAN_ASIMI and latest.get("status") != "telefon_bekleniyor":
+                    # Eski değerler canlıymış gibi görünmesin; arayüz "telefon bağlı değil" gösterir
+                    latest = {"status": "telefon_bekleniyor", "t": time.time(),
+                              "hata": "Telefon bağlantısı koptu: telefonda sayfa açık ve ekran açık mı?"}
+                    snap = None
                 continue
             if time.time() - son_kare > 5:     # telefon bağlantısı koptu: yeniden aç
                 print("Kameradan 5 sn görüntü gelmedi; yeniden bağlanılıyor…", flush=True)

@@ -47,7 +47,12 @@ export interface GoruntuDurumu {
   kaydedilen: number;
   son: GoruntuMesaji | null;
   sunucu_acik?: boolean;
-  hata?: string | null; // görüntü sunucusu açık ama kamera açılamadı
+  hata?: string | null; // görüntü sunucusu açık ama kamera açılamadı / telefon bağlı değil
+  // Kamera kaynağı: bilgisayar kamerası, telefon uygulaması adresi ya da telefonun tarayıcısı
+  kaynak?: 'kamera' | 'adres' | 'tarayici' | null;
+  telefon_url?: string | null;   // telefonda açılacak adres (--kamera tarayici)
+  telefon_bagli?: boolean | null;
+  telefon_qr_url?: string;       // bu adresin QR kodu (PNG)
 }
 
 export interface GoruntuSoruSonucu {
@@ -104,6 +109,17 @@ export const BAKIS_ETIKET: Record<string, string> = {
 export const BOLGE_ETIKET: Record<string, string> = {
   agiz: 'ağız', burun: 'burun', goz: 'göz', cene: 'çene', alin: 'alın', yanak: 'yanak',
   kulak: 'kulak', sac: 'saç', boyun: 'boyun',
+};
+
+// Kulak, saç ve boyun yüzün dışında: "yüze dokunma" yerine kendi adlarıyla yazılır
+const YUZ_DISI: Record<string, string> = { kulak: 'Kulağa', sac: 'Saça', boyun: 'Boyna' };
+
+/** "Yüze dokunuyor (ağız)", "Kulağa dokunuyor" ya da ad hâli: "yüze dokunma (ağız)", "kulağa dokunma" */
+export const dokunmaMetni = (bolge: string | null | undefined, ad = false) => {
+  const son = ad ? 'dokunma' : 'dokunuyor';
+  const disi = bolge ? YUZ_DISI[bolge] : undefined;
+  const metin = disi ? `${disi} ${son}` : `Yüze ${son}${bolge ? ` (${BOLGE_ETIKET[bolge] ?? bolge})` : ''}`;
+  return ad ? metin.charAt(0).toLocaleLowerCase('tr') + metin.slice(1) : metin;
 };
 
 const WS_URL = 'ws://localhost:8000/ws/goruntu';

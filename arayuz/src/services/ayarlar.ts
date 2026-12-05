@@ -13,7 +13,10 @@ export interface SistemDurumu {
   veritabani: { nerede: string; postgres: boolean; katilimci: number; oturum: number };
   esp32: { canli: boolean; kaynak: string | null; sahte: boolean; klasor: string | null; hata: string | null; adres: string | null };
   seri_portlar: { ad: string; aciklama: string }[] | null;
-  goruntu: { bagli: boolean; sunucu_acik?: boolean; hata?: string | null; adres: string; fps: number | null };
+  goruntu: {
+    bagli: boolean; sunucu_acik?: boolean; hata?: string | null; adres: string; fps: number | null;
+    kaynak?: string | null; telefon_url?: string | null; telefon_bagli?: boolean | null; telefon_qr_url?: string;
+  };
   kayitlar: { dizin: string; sayi: number; boyut_mb: number };
 }
 

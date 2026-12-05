@@ -1,6 +1,6 @@
 import React from 'react';
 import { ScanFace, Eye, EyeOff, Smile, Hand } from 'lucide-react';
-import { BOLGE_ETIKET, skorSeviyesi, useGoruntuStream } from '../services/goruntu';
+import { dokunmaMetni, skorSeviyesi, useGoruntuStream } from '../services/goruntu';
 
 // Yarım daire gösterge: ifade hareketliliği skoru (0-1)
 export const SkorGostergesi: React.FC<{ skor: number | null; kucuk?: boolean }> = ({ skor, kucuk }) => {
@@ -34,14 +34,16 @@ export const SkorGostergesi: React.FC<{ skor: number | null; kucuk?: boolean }> 
 
 // Canlı Ölçüm sayfasındaki görüntü işleme şeridi. Görüntü sunucusu kapalıysa tek satır gösterir.
 export const GoruntuCanliKart: React.FC<{ onGoToVision?: () => void }> = ({ onGoToVision }) => {
-  const { son, baglanti } = useGoruntuStream(true);
+  const { son, baglanti, durum } = useGoruntuStream(true);
   const v = son?.vision;
 
   if (baglanti !== 'bagli' || !son || !v) {
     return (
       <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-gray-100 bg-white px-5 py-3 text-xs text-gray-400 shadow-card">
         <ScanFace size={16} className="text-gray-300" />
-        Görüntü işleme kapalı: yüz değerleri bu oturuma kaydedilmeyecek.
+        {durum?.kaynak === 'tarayici'
+          ? 'Telefon kamerası bekleniyor: telefonda adresi açın (QR kodu Görüntü İşleme sayfasında). Bağlanana kadar yüz değerleri kaydedilmez.'
+          : 'Görüntü işleme kapalı: yüz değerleri bu oturuma kaydedilmeyecek.'}
         {onGoToVision && (
           <button onClick={onGoToVision} className="ml-auto font-bold text-brand-orange hover:underline cursor-pointer">
             Görüntü İşleme
@@ -77,7 +79,7 @@ export const GoruntuCanliKart: React.FC<{ onGoToVision?: () => void }> = ({ onGo
         <span className={kutu}><Smile size={14} className="text-brand-orange" /><strong className="tabular-nums text-brand-navy">{v.au_events}</strong> mikro ifade</span>
         {v.face_touch && (
           <span className="flex items-center gap-2 rounded-xl bg-rose-50 px-3 py-2 font-bold text-rose-700">
-            <Hand size={14} /> Yüze dokunuyor{v.touch_region ? ` (${BOLGE_ETIKET[v.touch_region] ?? v.touch_region})` : ''}
+            <Hand size={14} /> {dokunmaMetni(v.touch_region)}
           </span>
         )}
       </div>

@@ -5,8 +5,9 @@ import {
 import { SensorCard } from '../components/SensorCard';
 import { SkorGostergesi } from '../components/GoruntuCanliKart';
 import {
-  BAKIS_ETIKET, BOLGE_ETIKET, GoruntuMesaji, goruntuService, skorSeviyesi, useGoruntuStream,
+  BAKIS_ETIKET, BOLGE_ETIKET, GoruntuMesaji, dokunmaMetni, goruntuService, skorSeviyesi, useGoruntuStream,
 } from '../services/goruntu';
+import { TelefonKamerasiKarti } from '../components/TelefonKamerasiKarti';
 
 // Görüntü İşleme sayfası: kamera görüntüsü, ifade skoru, kalibrasyon ve 15 yüz özelliği.
 // Değerler backend üzerinden goruntu_isleme/server.py'den gelir (saniyede bir).
@@ -19,7 +20,7 @@ const OZELLIKLER: [string, string, number][] = [
   ['blink_ms', 'Ortalama kırpma süresi (ms)', 0],
   ['gaze_away', 'Bakış kaçırma sayısı (10 sn)', 0],
   ['au_events', 'Üst yüz mikro-ifade sayısı (10 sn)', 0],
-  ['touch_count', 'Yüze dokunma sayısı (10 sn)', 0],
+  ['touch_count', 'Dokunma sayısı: yüz, kulak, saç, boyun (10 sn)', 0],
   ['head_events', 'Evet/hayır baş hareketi (10 sn)', 0],
   ['motion_mean', 'Ortalama baş/yüz hareketi (10 sn)', 3],
   ['head_std', 'Baş yaw+pitch oynaklığı (10 sn)', 4],
@@ -37,8 +38,8 @@ const sayi = (v: number | null | undefined, basamak = 1) =>
   typeof v === 'number' && Number.isFinite(v) ? v.toFixed(basamak) : '--';
 
 // --- Kamera görüntüsü ---
-const KameraKarti: React.FC<{ son: GoruntuMesaji | null; videoUrl?: string; kayitOturumId: number | null }> = ({
-  son, videoUrl, kayitOturumId,
+const KameraKarti: React.FC<{ son: GoruntuMesaji | null; videoUrl?: string; kayitOturumId: number | null; telefon?: boolean }> = ({
+  son, videoUrl, kayitOturumId, telefon,
 }) => {
   const [hata, setHata] = useState(false);
   const [deneme, setDeneme] = useState(0);
@@ -69,10 +70,12 @@ const KameraKarti: React.FC<{ son: GoruntuMesaji | null; videoUrl?: string; kayi
         <div className="relative px-6 text-center text-slate-400">
           <CameraOff size={36} className="mx-auto mb-3 text-slate-500" />
           <p className="text-sm font-bold text-slate-200">
-            {!bagli ? 'Görüntü işleme kapalı' : son?.sahte ? 'Sahte sunucu: kamera görüntüsü yok' : 'Kamera görüntüsü alınamıyor'}
+            {!bagli ? (telefon ? 'Telefon kamerası bekleniyor' : 'Görüntü işleme kapalı') : son?.sahte ? 'Sahte sunucu: kamera görüntüsü yok' : 'Kamera görüntüsü alınamıyor'}
           </p>
           <p className="mt-1 text-[11px] leading-relaxed">
-            {!bagli
+            {!bagli && telefon
+              ? 'Telefonda adresi açın ya da QR kodu okutun; görüntü kendiliğinden gelir.'
+              : !bagli
               ? 'Proje kökünde: python baslat.py --goruntu (Windows) ya da --sahte-goruntu (kamerasız deneme)'
               : son?.sahte
                 ? 'Değerler rastgele üretiliyor; yalnızca arayüzü denemek içindir.'
@@ -114,7 +117,7 @@ const KameraKarti: React.FC<{ son: GoruntuMesaji | null; videoUrl?: string; kayi
             )}
             {v.face_touch && (
               <span className="rounded-md bg-rose-500/90 px-2 py-1 text-[11px] font-bold text-white backdrop-blur">
-                Yüze dokunuyor{v.touch_region ? `: ${BOLGE_ETIKET[v.touch_region] ?? v.touch_region}` : ''}
+                {dokunmaMetni(v.touch_region)}
               </span>
             )}
           </div>
@@ -191,8 +194,8 @@ export const VisionPage: React.FC = () => {
                 : 'border-gray-200 bg-white text-gray-500'
           }`}>
             <Radio size={13} />
-            {baglanti === 'bagli' ? (son?.sahte ? 'Sahte görüntü sunucusu' : 'Kamera · bağlı')
-              : baglanti === 'goruntu_yok' ? (durum?.hata ? 'Kamera açılamadı' : 'Görüntü sunucusu kapalı') : 'Backend bağlı değil'}
+            {baglanti === 'bagli' ? (son?.sahte ? 'Sahte görüntü sunucusu' : durum?.kaynak === 'tarayici' ? 'Telefon kamerası · bağlı' : 'Kamera · bağlı')
+              : baglanti === 'goruntu_yok' ? (durum?.kaynak === 'tarayici' ? 'Telefon bekleniyor' : durum?.hata ? 'Kamera açılamadı' : 'Görüntü sunucusu kapalı') : 'Backend bağlı değil'}
           </div>
           <button
             onClick={kalibreEt}
@@ -205,7 +208,8 @@ export const VisionPage: React.FC = () => {
         </div>
       </div>
 
-      {baglanti === 'goruntu_yok' && durum?.hata && (
+      {durum && <TelefonKamerasiKarti durum={durum} />}
+      {baglanti === 'goruntu_yok' && durum?.hata && durum.kaynak !== 'tarayici' && (
         <div className="rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs font-medium text-rose-800">
           {durum.hata} Görüntü sunucusu birkaç saniyede bir yeniden deniyor.
         </div>
@@ -229,7 +233,7 @@ export const VisionPage: React.FC = () => {
       {/* Kamera + skor */}
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-3">
         <div className="lg:col-span-2">
-          <KameraKarti son={son} videoUrl={durum?.video_url} kayitOturumId={durum?.kayit_oturum_id ?? null} />
+          <KameraKarti son={son} videoUrl={durum?.video_url} kayitOturumId={durum?.kayit_oturum_id ?? null} telefon={durum?.kaynak === 'tarayici'} />
         </div>
 
         <div className="flex flex-col gap-5">
@@ -284,7 +288,7 @@ export const VisionPage: React.FC = () => {
 
       {/* Davranış olayları */}
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
-        <OlayKarti etiket="Yüze dokunma" icon={<Hand size={15} />} vurgu={!!v?.face_touch}
+        <OlayKarti etiket="Dokunma (yüz, kulak, saç, boyun)" icon={<Hand size={15} />} vurgu={!!v?.face_touch}
                    deger={v ? (v.face_touch ? 'Şu an' : 'Yok') : '--'}
                    alt={v?.touch_region ? `Bölge: ${BOLGE_ETIKET[v.touch_region] ?? v.touch_region}` : `Son 10 sn: ${v?.touch_count ?? 0}`} />
         <OlayKarti etiket="Baş jesti" icon={<ScanFace size={15} />}

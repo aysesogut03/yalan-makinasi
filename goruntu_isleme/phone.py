@@ -11,6 +11,7 @@ import ipaddress
 import secrets
 import socket
 import threading
+import time
 from pathlib import Path
 
 import cv2
@@ -42,6 +43,8 @@ class BrowserCamera:
 
     def __init__(self):
         self.frame, self.n, self.seen = None, 0, 0
+        self.bagli = 0                 # açık telefon sayfası sayısı (arayüzde durum için)
+        self.son_kare = 0.0            # son karenin geldiği an (time.time())
         self.cond = threading.Condition()
 
     def put_jpeg(self, data):
@@ -53,6 +56,7 @@ class BrowserCamera:
             return
         with self.cond:
             self.frame, self.n = f, self.n + 1
+            self.son_kare = time.time()
             self.cond.notify_all()
 
     def read(self):
@@ -122,12 +126,15 @@ def start(camera, port):
             return
         await ws.accept()
         print("Telefon bağlandı")
+        camera.bagli += 1
         try:
             while True:
                 camera.put_jpeg(await ws.receive_bytes())
                 await ws.send_text("ok")     # bir sonraki kare için onay: kuyruk birikmez
         except (WebSocketDisconnect, RuntimeError):
             print("Telefon ayrıldı (sayfayı yeniden açınca devam eder)")
+        finally:
+            camera.bagli = max(0, camera.bagli - 1)
 
     ip = lan_ip()
     cert, key = ensure_cert(ip)

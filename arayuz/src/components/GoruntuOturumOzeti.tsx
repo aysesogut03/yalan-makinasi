@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { ScanFace } from 'lucide-react';
 import { SoruTuru } from '../services/api';
-import { BOLGE_ETIKET, GoruntuAnalizi, goruntuService } from '../services/goruntu';
+import { GoruntuAnalizi, dokunmaMetni, goruntuService } from '../services/goruntu';
 
 // Oturum Özeti sayfasındaki görüntü işleme bölümü: ifade skoru ve göz kırpma grafiği,
 // soru soru görüntü tepkisi. Analiz backend'de (backend/goruntu.py).
@@ -179,7 +179,7 @@ export const GoruntuOturumOzeti: React.FC<{ oturumId: number; yenile?: number }>
                   <td className="py-3 text-right tabular-nums text-gray-600">{s.bakis_kacirma ?? '--'} / {s.mikro_ifade ?? '--'}</td>
                   <td className="py-3 pl-4 text-[11px] text-gray-600">
                     {[
-                      s.yuze_dokunma && `yüze dokunma${s.dokunma_bolgesi ? ` (${BOLGE_ETIKET[s.dokunma_bolgesi] ?? s.dokunma_bolgesi})` : ''}`,
+                      s.yuze_dokunma && dokunmaMetni(s.dokunma_bolgesi, true),
                       s.bas_jesti && `baş: ${s.bas_jesti === 'evet' ? 'evet' : 'hayır'}`,
                     ].filter(Boolean).join(' · ') || '--'}
                   </td>
