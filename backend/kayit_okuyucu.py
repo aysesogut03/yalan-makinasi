@@ -4,6 +4,8 @@ import time
 from collections import deque
 from pathlib import Path
 
+from analiz import ELEKTROT_YOK_MV  # bunun üstü: GSR elektrotları parmakta değil
+
 KAYIT_DIZINI = Path(__file__).resolve().parent.parent / "veri_hatti" / "kayitlar"
 BAYAT_SN = 3
 NABIZ_PENCERE_SN = 10
@@ -207,4 +209,6 @@ class CanliOkuyucu:
             "heartRate": nabiz,
             "ppg": nabiz,
             "gsr": round(self._son_gsr, 1),
+            # Kalibrasyon için: GSR elektrotları parmakta mı (açık devrede ~2050 mV okunur)
+            "elektrot": self._son_gsr < ELEKTROT_YOK_MV,
         }

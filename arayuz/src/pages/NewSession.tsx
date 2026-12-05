@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { participantService } from '../services/api';
 import { SoruGrubu } from '../components/SoruGrubu';
 import { ayarService } from '../services/ayarlar';
-import { ASIL_SORULAR, KONTROL_SORULAR, NOTR_SORULAR, olcumOturumuAc, planOlustur } from '../services/soruPlani';
+import { ASIL_SORULAR, KONTROL_SORULAR, NOTR_SORULAR, olcumHazirla, planOlustur } from '../services/soruPlani';
 
 interface NewSessionProps {
   onGoToMeasure: () => void;
@@ -69,8 +69,9 @@ export const NewSession: React.FC<NewSessionProps> = ({ onGoToMeasure }) => {
 
     try {
       // Canlı Ölçüm'de sırayla sorulacak liste (nötr, kontrol ve asıl sorular karışık sırada).
-      // Sorular ölçüm ekranında da düzenlenebilir ve yeni soru eklenebilir.
-      await olcumOturumuAc(Number(participant), plan);
+      // Sorular ölçüm ekranında da düzenlenebilir ve yeni soru eklenebilir. Oturum veri tabanına
+      // ancak Canlı Ölçüm'de "Ölçümü Başlat"a basınca yazılır.
+      await olcumHazirla(Number(participant), plan);
       onGoToMeasure();
     } catch (err: any) {
       console.error('Oturum başlatılırken hata oluştu:', err);
@@ -173,7 +174,8 @@ export const NewSession: React.FC<NewSessionProps> = ({ onGoToMeasure }) => {
           <section className="rounded-2xl border border-gray-100 bg-white p-6 shadow-card">
             <h3 className="mb-2 text-lg font-bold text-brand-navy">Deneysel gözlem</h3>
             <p className="mb-5 text-xs leading-relaxed text-gray-500">
-              Ölçüm ekranında önce {olcum.kalibrasyon_sn} saniyelik kalibrasyon yapılır. Ardından sorular sırayla ekrana gelir:
+              "Ölçümü Başlat"a basınca kamera açılır ve kalibrasyon başlar: elektrotlar ve nabız sensörü takılı,
+              sinyal temizken {olcum.kalibrasyon_sn} saniye beklenir (sinyal kesilirse süre baştan başlar). Ardından sorular sırayla ekrana gelir:
               önce iki nötr soru, sonra her turda bir kontrol, bir asıl ve bir nötr soru. Her sorudan sonra
               {" "}{olcum.soru_araligi_sn} saniye beklenir. Ölçüm sırasında yeni soru eklenebilir; oturum, Durdur'a basınca biter.
             </p>

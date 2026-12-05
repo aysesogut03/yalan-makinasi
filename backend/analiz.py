@@ -19,11 +19,21 @@
 #     GSR, stresi en net gösteren sinyal olduğu için ağırlığı büyüktür. Görüntü z'si
 #     (backend/goruntu.py): sorudan 1-10 sn sonraki ifade hareketliliğinin, ilk asıl sorudan
 #     önceki normal değerine göre sapması. Görüntü tek başına zayıf bir işaret olduğu için
-#     ağırlığı en küçüktür (goruntu_isleme/README.md, 6. bölüm).
+#     ağırlığı en küçüktür (goruntu_isleme/README.md, 6. bölüm). Soru sonrası 10 sn'deki göz kaçırma
+#     sayısı da normaline göre z-skoruna çevrilir; görüntü z'si ikisinden büyük olanıdır.
 #  5. Asıl soru, skoru hem gürültüden (z ≥ 2) hem de kontrol sorularının ortalamasından
 #     büyükse "tepki var" sayılır. Yalan oranı = tepki verilen asıl soru / asıl soru.
 #  6. Yalan skoru (0-100): asıl soruların ortalama skoru ile kontrol sorularınınki arasındaki
 #     fark; 50 = eşit tepki, fark büyüdükçe 100'e (asıl daha güçlü) ya da 0'a yaklaşır.
+#  7. Soru başına karar, her soru için (karar_ver):
+#       yalan   : skor eşiği geçti (5. adımdaki "tepki var"). Eşik asıl sorularda kontrol
+#                 sorularının ortalama tepkisi (en az TEPKI_ESIGI), nötr ve kontrol sorularda TEPKI_ESIGI.
+#       şüpheli : skor SUPHELI_ESIGI ile eşik arasında, ya da sinyallerden biri (görüntü dahil:
+#                 ifade ya da göz kaçırma) tek başına eşiği geçti ama birleşik skor geçmedi (sinyaller çelişiyor)
+#       doğru   : belirgin tepki yok
+#     Yalan oranı ve yalan skoru yine yalnızca asıl sorulardan hesaplanır.
+#     Ölçüm sürerken her soru, tepki penceresi kapanınca (SORU_PENCERE_SN) o ana kadarki
+#     verilerle analiz edilir; oturum bitince bütün oturum yeniden analiz edilir.
 #
 # Bu yöntem yalanı değil stres tepkisini ölçer; sonuç araştırma amaçlıdır.
 
@@ -54,6 +64,10 @@ TEPKI_ESIGI = 2.0            # z-skoru: gürültüden belirgin büyük
 MIN_GSR_SAPMA_MV = 3.0       # Gürültü sapması bundan küçük çıkarsa bu kullanılır (sıfıra bölmeyi önler)
 MIN_NABIZ_SAPMA = 1.5        # BPM
 SKOR_OLCEGI = 2.0            # Yalan skorunun yumuşaklığı (z farkı)
+SUPHELI_ESIGI = 1.0          # z-skoru: bunun altı "doğru", eşiğe kadar "şüpheli"
+
+# Bir sorunun tepkisi, sorulduktan bu kadar saniye sonra ölçülmüş olur (en uzun pencere + 1 sn pay)
+SORU_PENCERE_SN = max(GSR_SONRA[1], NABIZ_SONRA[1]) + 1.0
 
 
 class AnalizHatasi(Exception):
@@ -173,6 +187,44 @@ def birlesik_skor(zler: dict, agirliklar: dict | None = None) -> float | None:
     return sum(agirliklar[ad] * z for ad, z in var.items()) / toplam
 
 
+def normal_degerler(gsr_t, gsr_v, nabiz, bas: float, son: float) -> dict:
+    """Kişinin normal (dinlenme) değerleri: [bas, son] aralığındaki GSR ve temiz nabzın
+    ortancası ve yayılımı. Ortanca kullanılır; tek bir kıpırdanma ortalamayı kaydırmasın."""
+    dinlenme_gsr = _aralik(gsr_t, gsr_v, bas, son)
+    dinlenme_nabiz = [b for z, b in nabiz if bas <= z <= son]
+    return {
+        "dinlenme_sn": _yuvarla(max(0.0, son - bas), 1),
+        # Ekranda gösterilen aritmetik ortalamalar ve kaç ölçümden hesaplandıkları
+        "ortalama_gsr": _yuvarla(st.fmean(dinlenme_gsr), 1) if dinlenme_gsr else None,
+        "ortalama_bpm": _yuvarla(st.fmean(dinlenme_nabiz), 1) if dinlenme_nabiz else None,
+        "gsr_olcum_sayisi": len(dinlenme_gsr),
+        "nabiz_olcum_sayisi": len(dinlenme_nabiz),
+        "normal_gsr": _yuvarla(st.median(dinlenme_gsr), 1) if dinlenme_gsr else None,
+        "normal_gsr_std": _yuvarla(st.pstdev(dinlenme_gsr), 1) if len(dinlenme_gsr) > 1 else None,
+        "normal_bpm": _yuvarla(st.median(dinlenme_nabiz), 1) if dinlenme_nabiz else None,
+        "normal_bpm_std": _yuvarla(st.pstdev(dinlenme_nabiz), 1) if len(dinlenme_nabiz) > 1 else None,
+    }
+
+
+def kalibrasyonu_hesapla(klasor: Path, bas: float, son: float) -> dict:
+    """Kalibrasyon biter bitmez, sorulardan önce: kişinin normal değerleri (Canlı Ölçüm'de gösterilir)."""
+    gsr_t, gsr_v, atimlar, _ = sinyalleri_oku(klasor, bas, son)
+    return normal_degerler(gsr_t, gsr_v, temiz_nabiz(atimlar), bas, son)
+
+
+def karar_ver(tur: str, skor: float | None, zler: list[float | None],
+              asil_esigi: float, tepki_esigi: float) -> str | None:
+    """Her soru için 'yalan' / 'supheli' / 'dogru'; ölçülemediyse None. Asıl sorular kontrol
+    sorularından çıkan eşikle, nötr ve kontrol sorular kişinin normal dalgalanmasıyla kıyaslanır."""
+    if skor is None:
+        return None
+    if skor >= (asil_esigi if tur == "asil" else tepki_esigi):
+        return "yalan"
+    if skor >= SUPHELI_ESIGI or any(z is not None and z >= tepki_esigi for z in zler):
+        return "supheli"
+    return "dogru"
+
+
 def oturumu_analiz_et(oturum: dict, kayit_dizini: Path, goruntu_z: dict | None = None,
                       agirliklar: dict | None = None, tepki_esigi: float | None = None) -> dict:
     """oturum: veritabanından sorularıyla birlikte (vt.oturum_getir(..., sorularla=True)).
@@ -188,8 +240,8 @@ def oturumu_analiz_et(oturum: dict, kayit_dizini: Path, goruntu_z: dict | None =
         raise AnalizHatasi("Bu oturuma bağlı ölçüm kaydı (CSV klasörü) yok. Okuyucu çalışıyor muydu?")
     klasor = kayit_dizini / oturum["klasor_adi"]
     if not klasor.is_dir():
-        raise AnalizHatasi(f"Ölçüm klasörü bu bilgisayarda bulunamadı: {oturum['klasor_adi']}. "
-                           "Analiz, ölçümün yapıldığı bilgisayarda çalıştırılmalı.")
+        raise AnalizHatasi(f"Ölçüm kaydı ne bu bilgisayarda ne ortak veri tabanında var: {oturum['klasor_adi']}. "
+                           "Ölçümün yapıldığı bilgisayarda backend bir kez açılınca ortak veri tabanına yüklenir.")
 
     bas = oturum["baslangic"]
     son = (oturum.get("bitis") or sorular[-1]["t"]) + GSR_SONRA[1] + 2
@@ -200,21 +252,20 @@ def oturumu_analiz_et(oturum: dict, kayit_dizini: Path, goruntu_z: dict | None =
     uyarilar = []
 
     # --- 1. Kalibrasyon: ilk sorudan önceki dinlenme ---
-    dinlenme_bas = max(bas, gsr_t[0])
-    dinlenme_son = sorular[0]["t"] - 1.0
+    # Canlı Ölçüm, elektrotlar takılı ve sinyal temizken geçen aralığı kalibrasyon olarak kaydeder;
+    # elektrot takma, konuşma gibi hazırlık anları böylece normal değerlere karışmaz. Bu kayıt
+    # yoksa (eski oturumlar) ilk sorudan önceki bütün süre kullanılır.
+    if oturum.get("kalibrasyon_bas") and oturum.get("kalibrasyon_son"):
+        dinlenme_bas = max(oturum["kalibrasyon_bas"], gsr_t[0])
+        dinlenme_son = min(oturum["kalibrasyon_son"], sorular[0]["t"] - 1.0)
+    else:
+        dinlenme_bas = max(bas, gsr_t[0])
+        dinlenme_son = sorular[0]["t"] - 1.0
     dinlenme_sn = dinlenme_son - dinlenme_bas
     if dinlenme_sn < MIN_DINLENME_SN:
         uyarilar.append(f"İlk sorudan önceki dinlenme {max(0, dinlenme_sn):.0f} sn; en az "
                         f"{MIN_DINLENME_SN:.0f} sn olmalı. Normal değerler güvenilir olmayabilir.")
-    dinlenme_gsr = _aralik(gsr_t, gsr_v, dinlenme_bas, dinlenme_son)
-    dinlenme_nabiz = [b for z, b in nabiz if dinlenme_bas <= z <= dinlenme_son]
-    kalibrasyon = {
-        "dinlenme_sn": _yuvarla(max(0.0, dinlenme_sn), 1),
-        "normal_gsr": _yuvarla(st.median(dinlenme_gsr), 1) if dinlenme_gsr else None,
-        "normal_gsr_std": _yuvarla(st.pstdev(dinlenme_gsr), 1) if len(dinlenme_gsr) > 1 else None,
-        "normal_bpm": _yuvarla(st.median(dinlenme_nabiz), 1) if dinlenme_nabiz else None,
-        "normal_bpm_std": _yuvarla(st.pstdev(dinlenme_nabiz), 1) if len(dinlenme_nabiz) > 1 else None,
-    }
+    kalibrasyon = normal_degerler(gsr_t, gsr_v, nabiz, dinlenme_bas, dinlenme_son)
 
     # --- 2. Her sorunun ham tepkisi ---
     for i, s in enumerate(sorular):
@@ -312,7 +363,9 @@ def oturumu_analiz_et(oturum: dict, kayit_dizini: Path, goruntu_z: dict | None =
             "gsr_tepki_mv": _yuvarla(s["_gsr"], 1), "nabiz_tepki_bpm": _yuvarla(s["_nabiz"], 1),
             "gsr_z": _yuvarla(s["_gsr_z"]), "nabiz_z": _yuvarla(s["_nabiz_z"]),
             "goruntu_z": _yuvarla(s["_goruntu_z"]),
-            "skor": _yuvarla(s["_skor"]), "tepki_var": s["_tepki"], "uyarilar": s["_uyarilar"],
+            "skor": _yuvarla(s["_skor"]), "tepki_var": s["_tepki"],
+            "karar": karar_ver(s["tur"], s["_skor"], [s["_gsr_z"], s["_nabiz_z"], s["_goruntu_z"]], asil_esigi, TEPKI_ESIGI),
+            "uyarilar": s["_uyarilar"],
         } for s in sorted(sorular, key=lambda s: s["sira"])],
         "uyarilar": uyarilar,
     }
@@ -335,4 +388,5 @@ def sonuclari_kaydet(vt, oturum: dict, sonuc: dict) -> None:
             oturum["id"], s["sira"],
             gsr_tepki=s["gsr_z"], nabiz_tepki=s["nabiz_z"], skor=s["skor"],
             tepki_var=None if s["tepki_var"] is None else int(s["tepki_var"]),
+            karar=s.get("karar"),
         )

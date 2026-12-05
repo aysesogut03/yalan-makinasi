@@ -8,6 +8,7 @@ interface SensorCardProps {
   history?: number[];
   status?: string;
   icon?: React.ReactNode;
+  alt?: React.ReactNode;   // değerin altında tek satır (ör. kişinin normal değeri ve farkı)
 }
 
 const Spark: React.FC<{ data: number[]; color: string }> = ({ data, color }) => {
@@ -59,6 +60,7 @@ export const SensorCard: React.FC<SensorCardProps> = ({
   history = [],
   status,
   icon,
+  alt,
 }) => {
   const hasValue = value !== undefined && value !== null && value !== '';
 
@@ -99,6 +101,7 @@ export const SensorCard: React.FC<SensorCardProps> = ({
         </span>
         {unit && <span className="text-xs font-semibold text-gray-400">{unit}</span>}
       </div>
+      {alt && <div className="mb-2 text-xs text-gray-500">{alt}</div>}
 
       <Spark data={history} color={color} />
     </div>

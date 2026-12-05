@@ -7,14 +7,19 @@
 #     yokken ya da denemeler için.
 #   Kod ikisinde de aynı çalışır; SQL'deki küçük farklar aşağıda bu dosyada ele alınır.
 #
-# Ham sinyaller (GSR, atımlar) burada DEĞİL, veri hattının kayitlar/<tarih>/
-# klasöründeki CSV'lerdedir; oturum tablosu o klasörün adını tutar.
+# Ham sinyaller (GSR, atımlar) önce veri hattının kayitlar/<tarih>/ klasörüne CSV olarak
+# yazılır; oturum tablosu o klasörün adını tutar. Oturum bitince oturum aralığındaki CSV'ler
+# sıkıştırılıp oturum_sinyalleri tablosuna da yüklenir (backend/sinyal_arsivi.py); böylece
+# ölçümü başka bilgisayarda yapılmış oturumların grafiği ve analizi de herkeste açılır.
 #
 # Tablolar:
 #   katilimcilar  kim test edildi
 #   oturumlar     bir katılımcının bir testi: normal (kalibrasyon) değerleri, özetler, yalan oranı
 #   sorular       oturumda sorulan her soru: ne zaman soruldu, cevap, tepki ve karar
 #   goruntu_olcumleri  görüntü işlemenin oturum boyunca saniyede bir verdiği yüz değerleri
+#   oturum_sinyalleri  oturumun devreden gelen ham ölçümleri (sıkıştırılmış CSV'ler)
+#   veri_seti     biten her ölçümün tek satırlık özeti: kalibrasyon ortalamaları, soru sayıları,
+#                 kaç soruya doğru / şüpheli / yalan damgası vuruldu (backend/veri_seti.py)
 #
 # Zamanlar Unix saniyesidir (bilgisayar saati); veri hattı CSV'lerindeki "t" ile aynı saattir.
 
@@ -62,7 +67,9 @@ CREATE TABLE IF NOT EXISTS oturumlar (
     normal_gsr      {ondalik},
     normal_gsr_std  {ondalik},
     yalan_orani     {ondalik},
-    yalan_skoru     {ondalik}
+    yalan_skoru     {ondalik},
+    kalibrasyon_bas {ondalik},
+    kalibrasyon_son {ondalik}
 );
 
 CREATE TABLE IF NOT EXISTS sorular (
@@ -78,6 +85,7 @@ CREATE TABLE IF NOT EXISTS sorular (
     nabiz_tepki  {ondalik},
     skor         {ondalik},
     tepki_var    INTEGER,
+    karar        TEXT    CHECK (karar IN ('dogru', 'supheli', 'yalan')),
     UNIQUE (oturum_id, sira)
 );
 
@@ -101,6 +109,46 @@ CREATE TABLE IF NOT EXISTS goruntu_olcumleri (
     kas_catma_std   {ondalik}
 );
 
+CREATE TABLE IF NOT EXISTS oturum_sinyalleri (
+    oturum_id   INTEGER PRIMARY KEY REFERENCES oturumlar(id) ON DELETE CASCADE,
+    veri        {ikili}  NOT NULL,
+    boyut       INTEGER NOT NULL,
+    yukleme     {ondalik} NOT NULL
+);
+
+-- Veri seti: biten her ölçüm için tek satır özet (analiz edilince yazılır, yeniden analizde güncellenir)
+CREATE TABLE IF NOT EXISTS veri_seti (
+    oturum_id            INTEGER PRIMARY KEY REFERENCES oturumlar(id) ON DELETE CASCADE,
+    kayit_id             TEXT    NOT NULL,
+    katilimci_id         INTEGER NOT NULL,
+    yas                  INTEGER,
+    cinsiyet             TEXT,
+    olcum_zamani         {ondalik} NOT NULL,
+    sure_sn              {ondalik},
+    kalibrasyon_sn       {ondalik},
+    kal_ortalama_gsr     {ondalik},
+    kal_ortalama_bpm     {ondalik},
+    kal_gsr_std          {ondalik},
+    kal_bpm_std          {ondalik},
+    soru_sayisi          INTEGER NOT NULL,
+    notr_sayisi          INTEGER NOT NULL,
+    kontrol_sayisi       INTEGER NOT NULL,
+    asil_sayisi          INTEGER NOT NULL,
+    dogru_sayisi         INTEGER NOT NULL,
+    supheli_sayisi       INTEGER NOT NULL,
+    yalan_sayisi         INTEGER NOT NULL,
+    olculemeyen_sayisi   INTEGER NOT NULL,
+    asil_dogru_sayisi    INTEGER NOT NULL,
+    asil_supheli_sayisi  INTEGER NOT NULL,
+    asil_yalan_sayisi    INTEGER NOT NULL,
+    evet_sayisi          INTEGER NOT NULL,
+    hayir_sayisi         INTEGER NOT NULL,
+    yalan_orani          {ondalik},
+    yalan_skoru          {ondalik},
+    analiz_hatasi        TEXT,
+    guncelleme           {ondalik} NOT NULL
+);
+
 CREATE INDEX IF NOT EXISTS ix_oturumlar_katilimci ON oturumlar(katilimci_id);
 CREATE INDEX IF NOT EXISTS ix_sorular_oturum ON sorular(oturum_id);
 CREATE INDEX IF NOT EXISTS ix_goruntu_oturum ON goruntu_olcumleri(oturum_id, t);
@@ -108,6 +156,8 @@ CREATE INDEX IF NOT EXISTS ix_goruntu_oturum ON goruntu_olcumleri(oturum_id, t);
 # Sütunların anlamı:
 #   oturumlar.klasor_adi        veri_hatti/kayitlar/ altındaki CSV klasörü
 #   oturumlar.normal_*          kalibrasyon: kişinin normal değerleri (dinlenme / nötr sorular)
+#   oturumlar.kalibrasyon_bas/son  Canlı Ölçüm'de elektrotlar takılı ve sinyal temizken geçen
+#                               kalibrasyon aralığı (Unix saniye); normal değerler buradan hesaplanır
 #   oturumlar.yalan_orani       tepki verilen asıl soru / asıl soru (0-1)
 #   oturumlar.yalan_skoru       0-100, arayüzde gösterilen skor
 #   sorular.t                   sorulduğu an (Unix saniye)
@@ -122,7 +172,7 @@ OTURUM_SONUC_ALANLARI = {
     "normal_bpm", "normal_bpm_std", "normal_gsr", "normal_gsr_std",
     "yalan_orani", "yalan_skoru", "klasor_adi",
 }
-SORU_ANALIZ_ALANLARI = {"gsr_tepki", "nabiz_tepki", "skor", "tepki_var"}
+SORU_ANALIZ_ALANLARI = {"gsr_tepki", "nabiz_tepki", "skor", "tepki_var", "karar"}
 
 
 def veritabani_adresi() -> str | None:
@@ -234,6 +284,7 @@ def kur() -> None:
     sema = _SEMA.format(
         kimlik="INTEGER GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY" if pg else "INTEGER PRIMARY KEY AUTOINCREMENT",
         ondalik="DOUBLE PRECISION" if pg else "REAL",
+        ikili="BYTEA" if pg else "BLOB",
     )
     with baglan() as db:
         for komut in sema.split(";"):
@@ -244,8 +295,20 @@ def kur() -> None:
             # bu API'nin anahtarı gizli değildir. RLS açık ve hiç izin (policy) yokken o
             # API tablolara erişemez. Backend tablo sahibi (postgres) olarak doğrudan
             # bağlandığı için RLS'den etkilenmez.
-            for tablo in ("katilimcilar", "oturumlar", "sorular", "goruntu_olcumleri"):
+            for tablo in ("katilimcilar", "oturumlar", "sorular", "goruntu_olcumleri", "oturum_sinyalleri", "veri_seti"):
                 db.calistir(f"ALTER TABLE {tablo} ENABLE ROW LEVEL SECURITY")
+        # Sonradan eklenen sütunlar: eski veri tabanlarında tablo var ama sütun yok
+        ondalik = "DOUBLE PRECISION" if pg else "REAL"
+        for tablo, sutun, tur in (("oturumlar", "kalibrasyon_bas", ondalik),
+                                  ("oturumlar", "kalibrasyon_son", ondalik),
+                                  ("sorular", "karar", "TEXT")):
+            if pg:
+                mevcut = {s["column_name"] for s in db.hepsi(
+                    "SELECT column_name FROM information_schema.columns WHERE table_name = ?", (tablo,))}
+            else:
+                mevcut = {s["name"] for s in db.hepsi(f"PRAGMA table_info({tablo})")}
+            if sutun not in mevcut:
+                db.calistir(f"ALTER TABLE {tablo} ADD COLUMN {sutun} {tur}")
 
 
 # --- KATILIMCILAR ---
@@ -335,6 +398,13 @@ def oturum_guncelle(kayit_id: str, bitir: bool = False, **alanlar) -> dict | Non
     return oturum_getir(kayit_id=kayit_id)
 
 
+def kalibrasyon_kaydet(kayit_id: str, bas: float, son: float) -> dict | None:
+    with baglan() as db:
+        db.calistir("UPDATE oturumlar SET kalibrasyon_bas = ?, kalibrasyon_son = ? WHERE kayit_id = ?",
+                    (bas, son, kayit_id))
+    return oturum_getir(kayit_id=kayit_id)
+
+
 def oturum_sil(oturum_id: int) -> bool:
     with baglan() as db:
         return db.calistir("DELETE FROM oturumlar WHERE id = ?", (oturum_id,)).rowcount > 0
@@ -389,3 +459,46 @@ def goruntu_ekle(oturum_id: int, satirlar: list[dict]) -> int:
 def goruntu_olcumleri(oturum_id: int) -> list[dict]:
     with baglan() as db:
         return db.hepsi("SELECT * FROM goruntu_olcumleri WHERE oturum_id = ? ORDER BY t", (oturum_id,))
+
+
+# --- HAM SİNYALLER ---
+
+def sinyal_kaydet(oturum_id: int, veri: bytes) -> None:
+    """Oturumun sıkıştırılmış ham ölçümlerini yazar (varsa yenisiyle değiştirir)."""
+    with baglan() as db:
+        db.calistir(
+            "INSERT INTO oturum_sinyalleri (oturum_id, veri, boyut, yukleme) VALUES (?, ?, ?, ?) "
+            "ON CONFLICT (oturum_id) DO UPDATE SET veri = excluded.veri, boyut = excluded.boyut, "
+            "yukleme = excluded.yukleme",
+            (oturum_id, veri, len(veri), time.time()),
+        )
+
+
+def sinyal_getir(oturum_id: int) -> bytes | None:
+    with baglan() as db:
+        veri = db.deger("SELECT veri FROM oturum_sinyalleri WHERE oturum_id = ?", (oturum_id,))
+    return None if veri is None else bytes(veri)
+
+
+def sinyali_olan_oturumlar() -> set[int]:
+    with baglan() as db:
+        return {s["oturum_id"] for s in db.hepsi("SELECT oturum_id FROM oturum_sinyalleri")}
+
+
+# --- VERİ SETİ ---
+
+def veri_seti_yaz(satir: dict) -> None:
+    """Oturumun veri seti satırını yazar (varsa günceller)."""
+    sutunlar = list(satir)
+    guncelle = ", ".join(f"{s} = excluded.{s}" for s in sutunlar if s != "oturum_id")
+    with baglan() as db:
+        db.calistir(
+            f"INSERT INTO veri_seti ({', '.join(sutunlar)}) VALUES ({', '.join('?' * len(sutunlar))}) "
+            f"ON CONFLICT (oturum_id) DO UPDATE SET {guncelle}",
+            tuple(satir.values()),
+        )
+
+
+def veri_seti_listele() -> list[dict]:
+    with baglan() as db:
+        return db.hepsi("SELECT * FROM veri_seti ORDER BY olcum_zamani")
