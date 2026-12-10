@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Search, UserPlus, X, Play } from 'lucide-react';
 import { participantService } from '../services/api';
-import { olcumOturumuAc } from '../services/soruPlani';
+import { kartPlaniOlustur, olcumOturumuAc, VARSAYILAN_KARTLAR } from '../services/soruPlani';
 
 export type Katilimci = {
   id: number;
@@ -35,7 +35,8 @@ export const Participants: React.FC<ParticipantsProps> = ({ onGoToMeasure }) => 
     setOlcumBaslayan(katilimciId);
     setOlcumHatasi('');
     try {
-      await olcumOturumuAc(katilimciId);
+      // Varsayılan: kart bulma testi, hazır 5 kartla (kartlar Yeni Oturum'da değiştirilebilir)
+      await olcumOturumuAc(katilimciId, kartPlaniOlustur(VARSAYILAN_KARTLAR), undefined, 'kart');
       onGoToMeasure?.();
     } catch (err) {
       console.error('Ölçüm oturumu açılamadı:', err);

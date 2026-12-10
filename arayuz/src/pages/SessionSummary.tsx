@@ -6,6 +6,7 @@ import {
   sessionService, AnalizSonucu, OturumDetay, OturumSinyali, SoruTuru,
 } from '../services/api';
 import { GoruntuOturumOzeti } from '../components/GoruntuOturumOzeti';
+import { KartSonucu } from '../components/KartSonucu';
 
 // Oturum Özeti: kalibrasyon (kişinin normal değerleri), soru soru tepkiler, yalan oranı ve
 // GSR/nabız grafiği. Analiz backend'de yapılır (backend/analiz.py); bu sayfa açılınca analiz
@@ -143,7 +144,7 @@ export const SessionSummary: React.FC = () => {
   const satirlar = useMemo(() => {
     if (analiz) return analiz.sorular;
     return (oturum?.sorular ?? []).map((s) => ({
-      sira: s.sira, tur: s.tur, metin: s.metin, cevap: s.cevap,
+      sira: s.sira, tur: s.tur, metin: s.metin, cevap: s.cevap, kart: s.kart ?? null, bozuk: !!s.bozuk,
       gsr_tepki_mv: null, nabiz_tepki_bpm: null, gsr_z: s.gsr_tepki ?? null, nabiz_z: s.nabiz_tepki ?? null, goruntu_z: null as number | null | undefined,
       skor: s.skor ?? null, tepki_var: s.tepki_var == null ? null : s.tepki_var === 1, uyarilar: [] as string[],
     }));
@@ -174,6 +175,7 @@ export const SessionSummary: React.FC = () => {
   const kartRengi = !skorVar ? 'bg-gray-50 border-gray-200' : yuksek ? 'bg-rose-50/60 border-rose-200'
     : orta ? 'bg-amber-50/60 border-amber-200' : 'bg-emerald-50/60 border-emerald-200';
   const kal = analiz?.kalibrasyon;
+  const kartModu = !!analiz?.kart_bulma || (oturum.sorular ?? []).some((q) => q.kart);
   const uyarilar = analiz?.uyarilar ?? [];
 
   return (
@@ -233,9 +235,11 @@ export const SessionSummary: React.FC = () => {
         </div>
       )}
 
+      {analiz?.kart_bulma && <KartSonucu sonuc={analiz.kart_bulma} oturumId={oturum.id} />}
+
       {/* Oturum bilgisi + skor */}
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-3">
-        <div className="space-y-2 rounded-3xl border border-gray-100 bg-white p-6 shadow-card lg:col-span-2">
+        <div className={`space-y-2 rounded-3xl border border-gray-100 bg-white p-6 shadow-card ${kartModu ? 'lg:col-span-3' : 'lg:col-span-2'}`}>
           <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-gray-400">
             <FileText size={16} className="text-brand-orange" /> Oturum #{oturum.id}
           </div>
@@ -273,6 +277,7 @@ export const SessionSummary: React.FC = () => {
           )}
         </div>
 
+        {!kartModu && (
         <div className={`flex flex-col justify-between rounded-3xl border p-6 shadow-card ${kartRengi}`}>
           <div>
             <div className="flex items-center justify-between">
@@ -294,6 +299,7 @@ export const SessionSummary: React.FC = () => {
               : ''}
           </p>
         </div>
+        )}
       </div>
 
       {/* Grafik */}
@@ -318,7 +324,12 @@ export const SessionSummary: React.FC = () => {
         <div className="mb-4 flex items-center gap-2">
           <ListChecks size={16} className="text-brand-orange" />
           <h3 className="text-base font-bold text-brand-navy">Soru soru tepkiler</h3>
-          {analiz && (
+          {kartModu && (
+            <span className="ml-auto text-[11px] text-gray-400">
+              Skor = 0,33 × GSR z + 0,67 × nabız düşüşü z (diğer kart sorularına göre); bozuk ve ısınma soruları sayılmaz
+            </span>
+          )}
+          {analiz && !kartModu && (
             <span className="ml-auto text-[11px] text-gray-400">
               Asıl soru eşiği: skor ≥ {sayi(analiz.asil_esigi, 1)}
               {analiz.kontrol_ortalama_skor != null && ` (kontrol ort. ${sayi(analiz.kontrol_ortalama_skor, 1)})`}
@@ -335,9 +346,9 @@ export const SessionSummary: React.FC = () => {
                   <th className="pb-3 font-bold">#</th>
                   <th className="pb-3 font-bold">Tür</th>
                   <th className="pb-3 font-bold">Soru</th>
-                  <th className="pb-3 font-bold">Cevap</th>
+                  <th className="pb-3 font-bold">{kartModu ? 'Durum' : 'Cevap'}</th>
                   <th className="pb-3 text-right font-bold">GSR tepki</th>
-                  <th className="pb-3 text-right font-bold">Nabız</th>
+                  <th className="pb-3 text-right font-bold">{kartModu ? 'Nabız (z: düşüş)' : 'Nabız'}</th>
                   <th className="pb-3 text-right font-bold">Görüntü</th>
                   <th className="pb-3 text-right font-bold">Skor</th>
                   <th className="pb-3 pl-4 font-bold">Sonuç</th>
@@ -348,13 +359,20 @@ export const SessionSummary: React.FC = () => {
                   <tr key={s.sira} className="border-t border-gray-100 align-top">
                     <td className="py-3 font-mono text-xs text-gray-400">{s.sira}</td>
                     <td className="py-3">
-                      <span className={`rounded-md px-2 py-0.5 text-[10px] font-bold uppercase ${TUR_RENK[s.tur]}`}>{TUR_ETIKET[s.tur]}</span>
+                      {kartModu ? (
+                        <span className={`rounded-md px-2 py-0.5 text-[10px] font-bold uppercase ${s.kart ? TUR_RENK.asil : TUR_RENK.notr}`}>{s.kart ? 'Kart' : 'Isınma'}</span>
+                      ) : (
+                        <span className={`rounded-md px-2 py-0.5 text-[10px] font-bold uppercase ${TUR_RENK[s.tur]}`}>{TUR_ETIKET[s.tur]}</span>
+                      )}
                     </td>
                     <td className="py-3 pr-3 text-brand-navy">
                       {s.metin}
                       {s.uyarilar.length > 0 && <div className="mt-0.5 text-[11px] text-amber-700">{s.uyarilar.join(' · ')}</div>}
                     </td>
-                    <td className="py-3 text-xs text-gray-600">{s.cevap === 'evet' ? 'Evet' : s.cevap === 'hayir' ? 'Hayır' : '--'}</td>
+                    <td className="py-3 text-xs text-gray-600">
+                      {kartModu ? (s.bozuk ? <span className="font-bold text-rose-600">Bozuk</span> : '--')
+                        : s.cevap === 'evet' ? 'Evet' : s.cevap === 'hayir' ? 'Hayır' : '--'}
+                    </td>
                     <td className="py-3 text-right tabular-nums text-gray-600">
                       {s.gsr_tepki_mv != null ? `${sayi(s.gsr_tepki_mv)} mV` : ''}
                       <div className="text-[11px] text-gray-400">z {sayi(s.gsr_z)}</div>
@@ -368,7 +386,11 @@ export const SessionSummary: React.FC = () => {
                     </td>
                     <td className="py-3 text-right font-bold tabular-nums text-brand-navy">{sayi(s.skor)}</td>
                     <td className="py-3 pl-4">
-                      {s.tepki_var == null ? (
+                      {kartModu ? (
+                        s.tepki_var ? (
+                          <span className="rounded-full bg-orange-100 px-2.5 py-1 text-[11px] font-bold text-brand-orange">En güçlü kart</span>
+                        ) : <span className="text-xs text-gray-400">{s.skor == null ? 'Sayılmadı' : '--'}</span>
+                      ) : s.tepki_var == null ? (
                         <span className="text-xs text-gray-400">Ölçülemedi</span>
                       ) : s.tepki_var ? (
                         <span className={`rounded-full px-2.5 py-1 text-[11px] font-bold ${s.tur === 'asil' ? 'bg-rose-100 text-rose-700' : 'bg-amber-100 text-amber-700'}`}>

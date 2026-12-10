@@ -25,6 +25,18 @@
 #  6. Yalan skoru (0-100): asıl soruların ortalama skoru ile kontrol sorularınınki arasındaki
 #     fark; 50 = eşit tepki, fark büyüdükçe 100'e (asıl daha güçlü) ya da 0'a yaklaşır.
 #
+# KART BULMA TESTİ (Gizli Bilgi Testi): sorulardan en az birinde "kart" alanı doluysa oturum bu
+# yöntemle analiz edilir (kart_bulma_analizi). Kişi 5 karttan birini gizlice seçer, her soruya
+# "Hayır" der; hangi kartta en güçlü tepki çıktığına bakılır:
+#  1. GSR tepkisi yukarıdaki gibi. Nabız için DÜŞÜŞ işaret sayılır (gizli bilgide nabız yavaşlar):
+#     nabız düşüşü = sorudan önceki ortalama − soru sonrası ortalama.
+#  2. Her kart sorusu, kişinin diğer bütün kart sorularıyla karşılaştırılır (sorunun kendisi
+#     referansa girmez): z = (tepki − diğerlerinin ortalaması) / diğerlerinin sapması.
+#  3. z'ler kırpılır (GSR −3…5, nabız −5…3). Skor = 0.33 × GSR z + 0.67 × nabız düşüşü z.
+#     Nabız verisi kötüyse (kart sorularının çoğunda ölçülemediyse) yalnızca GSR kullanılır.
+#  4. Operatörün "bozuk" işaretlediği sorular hesaba katılmaz. Her kartın kalan sorularının
+#     ortalaması alınır; en yüksek ortalamalı kart sonuçtur. Görüntü karara katılmaz.
+#
 # Bu yöntem yalanı değil stres tepkisini ölçer; sonuç araştırma amaçlıdır.
 
 import bisect
@@ -54,6 +66,14 @@ TEPKI_ESIGI = 2.0            # z-skoru: gürültüden belirgin büyük
 MIN_GSR_SAPMA_MV = 3.0       # Gürültü sapması bundan küçük çıkarsa bu kullanılır (sıfıra bölmeyi önler)
 MIN_NABIZ_SAPMA = 1.5        # BPM
 SKOR_OLCEGI = 2.0            # Yalan skorunun yumuşaklığı (z farkı)
+
+# --- Kart bulma testi ---
+KART_AGIRLIKLAR = {"gsr": 0.33, "nabiz": 0.67}
+KART_GSR_KIRP = (-3.0, 5.0)
+KART_NABIZ_KIRP = (-5.0, 3.0)
+KART_MIN_NABIZ_ORANI = 0.7   # Kart sorularının en az bu kadarında nabız ölçülmeli; yoksa yalnızca GSR
+KART_MIN_REFERANS = 3        # z için gereken en az diğer soru sayısı
+KART_TEKRAR_BOZUK = 2        # Bir kartta bu kadar bozuk soru varsa test sonunda o kart yeniden sorulur
 
 
 class AnalizHatasi(Exception):
@@ -173,14 +193,8 @@ def birlesik_skor(zler: dict, agirliklar: dict | None = None) -> float | None:
     return sum(agirliklar[ad] * z for ad, z in var.items()) / toplam
 
 
-def oturumu_analiz_et(oturum: dict, kayit_dizini: Path, goruntu_z: dict | None = None,
-                      agirliklar: dict | None = None, tepki_esigi: float | None = None) -> dict:
-    """oturum: veritabanından sorularıyla birlikte (vt.oturum_getir(..., sorularla=True)).
-    goruntu_z: {soru sırası: görüntü z-skoru}; görüntü işleme kapalıysa None ya da boş.
-    agirliklar, tepki_esigi: Ayarlar sayfasından (backend/ayarlar.py); yoksa bu dosyadakiler."""
-    goruntu_z = goruntu_z or {}
-    agirliklar = agirliklar or AGIRLIKLAR
-    TEPKI_ESIGI = tepki_esigi if tepki_esigi is not None else globals()["TEPKI_ESIGI"]
+def _hazirla(oturum: dict, kayit_dizini: Path):
+    """Ortak ilk adımlar: soruları sıralar, CSV'leri okur, kalibrasyonu (dinlenme) hesaplar."""
     sorular = sorted(oturum.get("sorular", []), key=lambda s: s["t"])
     if not sorular:
         raise AnalizHatasi("Oturumda hiç soru yok.")
@@ -215,6 +229,22 @@ def oturumu_analiz_et(oturum: dict, kayit_dizini: Path, goruntu_z: dict | None =
         "normal_bpm": _yuvarla(st.median(dinlenme_nabiz), 1) if dinlenme_nabiz else None,
         "normal_bpm_std": _yuvarla(st.pstdev(dinlenme_nabiz), 1) if len(dinlenme_nabiz) > 1 else None,
     }
+
+    return sorular, gsr_t, gsr_v, nabiz, nabiz_yok, uyarilar, kalibrasyon, (dinlenme_bas, dinlenme_son)
+
+
+def oturumu_analiz_et(oturum: dict, kayit_dizini: Path, goruntu_z: dict | None = None,
+                      agirliklar: dict | None = None, tepki_esigi: float | None = None) -> dict:
+    """oturum: veritabanından sorularıyla birlikte (vt.oturum_getir(..., sorularla=True)).
+    goruntu_z: {soru sırası: görüntü z-skoru}; görüntü işleme kapalıysa None ya da boş.
+    agirliklar, tepki_esigi: Ayarlar sayfasından (backend/ayarlar.py); yoksa bu dosyadakiler."""
+    if any(s.get("kart") for s in oturum.get("sorular", [])):
+        return kart_bulma_analizi(oturum, kayit_dizini)
+    goruntu_z = goruntu_z or {}
+    agirliklar = agirliklar or AGIRLIKLAR
+    TEPKI_ESIGI = tepki_esigi if tepki_esigi is not None else globals()["TEPKI_ESIGI"]
+    sorular, gsr_t, gsr_v, nabiz, nabiz_yok, uyarilar, kalibrasyon, (dinlenme_bas, dinlenme_son) = \
+        _hazirla(oturum, kayit_dizini)
 
     # --- 2. Her sorunun ham tepkisi ---
     for i, s in enumerate(sorular):
@@ -318,6 +348,138 @@ def oturumu_analiz_et(oturum: dict, kayit_dizini: Path, goruntu_z: dict | None =
     }
 
 
+def _kirp(x, aralik):
+    return None if x is None else min(max(x, aralik[0]), aralik[1])
+
+
+def _loo_z(degerler: list, i: int, en_kucuk_sapma: float):
+    """i. değerin, kendisi hariç diğer değerlere göre z-skoru (diğerleri yetersizse None)."""
+    if degerler[i] is None:
+        return None
+    digerleri = [d for j, d in enumerate(degerler) if j != i and d is not None]
+    if len(digerleri) < KART_MIN_REFERANS:
+        return None
+    sapma = max(st.pstdev(digerleri), en_kucuk_sapma)
+    return (degerler[i] - st.fmean(digerleri)) / sapma
+
+
+def kart_bulma_analizi(oturum: dict, kayit_dizini: Path) -> dict:
+    """Kart bulma testi (Gizli Bilgi Testi). Yöntem dosyanın başında anlatılıyor."""
+    sorular, gsr_t, gsr_v, nabiz, nabiz_yok, uyarilar, kalibrasyon, _ = _hazirla(oturum, kayit_dizini)
+
+    for i, s in enumerate(sorular):
+        s["_uyarilar"] = []
+        s["_gsr"] = gsr_tepkisi(gsr_t, gsr_v, s["t"])
+        artis = nabiz_tepkisi(nabiz, s["t"])
+        if any(s["t"] + NABIZ_ONCE[0] <= y <= s["t"] + NABIZ_SONRA[1] for y in nabiz_yok):
+            artis = None
+        s["_nabiz"] = artis                                     # gösterim için: soru sonrası − önce
+        s["_dusus"] = None if artis is None else -artis         # puanlamada: önce − sonra
+        s["_bozuk"] = bool(s.get("bozuk"))
+        if not s.get("kart"):
+            s["_uyarilar"].append("Isınma/tampon sorusu: puanlanmaz")
+        if s["_bozuk"]:
+            s["_uyarilar"].append("Operatör bozuk işaretledi: hesaba katılmadı")
+        if s["_gsr"] is None:
+            s["_uyarilar"].append("GSR ölçümü eksik (elektrot çıkmış olabilir)")
+        if s["_nabiz"] is None:
+            s["_uyarilar"].append("Nabız ölçülemedi")
+        if i + 1 < len(sorular) and sorular[i + 1]["t"] - s["t"] < MIN_SORU_ARALIGI_SN:
+            s["_uyarilar"].append(f"Sonraki soru {sorular[i + 1]['t'] - s['t']:.0f} sn sonra soruldu; "
+                                  "tepkiler karışmış olabilir")
+
+    gecerli = [s for s in sorular if s.get("kart") and not s["_bozuk"]]
+    if len(gecerli) < KART_MIN_REFERANS + 1:
+        raise AnalizHatasi(f"Puanlanabilecek kart sorusu {len(gecerli)} tane; en az "
+                           f"{KART_MIN_REFERANS + 1} gerekli (bozuk sorular sayılmaz).")
+
+    nabiz_orani = sum(s["_dusus"] is not None for s in gecerli) / len(gecerli)
+    sadece_gsr = nabiz_orani < KART_MIN_NABIZ_ORANI
+    if sadece_gsr:
+        olculen = sum(s["_dusus"] is not None for s in gecerli)
+        uyarilar.append(f"Nabız verisi yetersiz: {len(gecerli)} kart sorusunun yalnızca {olculen} tanesinde "
+                        "ölçülebildi. Sonuç yalnızca GSR ile hesaplandı.")
+
+    gsr_ler = [s["_gsr"] for s in gecerli]
+    dusus_ler = [s["_dusus"] for s in gecerli]
+    for s in sorular:
+        s["_gsr_z"] = s["_nabiz_z"] = s["_skor"] = None
+    for i, s in enumerate(gecerli):
+        s["_gsr_z"] = _kirp(_loo_z(gsr_ler, i, MIN_GSR_SAPMA_MV), KART_GSR_KIRP)
+        s["_nabiz_z"] = _kirp(_loo_z(dusus_ler, i, MIN_NABIZ_SAPMA), KART_NABIZ_KIRP)
+        s["_skor"] = birlesik_skor({"gsr": s["_gsr_z"], "nabiz": None if sadece_gsr else s["_nabiz_z"]},
+                                   KART_AGIRLIKLAR)
+        if s["_skor"] is not None and s["_gsr_z"] is None:
+            s["_uyarilar"].append("Yalnızca nabızla puanlandı")
+        elif s["_skor"] is not None and s["_nabiz_z"] is None and not sadece_gsr:
+            s["_uyarilar"].append("Yalnızca GSR ile puanlandı")
+
+    # Kart kart ortalama ve sıralama (kartlar ilk soruldukları sırayla)
+    kartlar = list(dict.fromkeys(s["kart"] for s in sorular if s.get("kart")))
+    ozet = []
+    for k in kartlar:
+        ks = [s for s in sorular if s.get("kart") == k]
+        skorlar = [s["_skor"] for s in ks if s["_skor"] is not None]
+        ozet.append({
+            "kart": k,
+            "ortalama": _yuvarla(st.fmean(skorlar)) if skorlar else None,
+            "soru_sayisi": len(ks),
+            "gecerli_soru": len(skorlar),
+            "bozuk_soru": sum(s["_bozuk"] for s in ks),
+        })
+    siralama = sorted(ozet, key=lambda o: (o["ortalama"] is None, -(o["ortalama"] or 0.0)))
+    for i, o in enumerate(siralama, 1):
+        o["sira"] = i
+    tahmin = siralama[0]["kart"] if siralama and siralama[0]["ortalama"] is not None else None
+    puanli = [o for o in siralama if o["ortalama"] is not None]
+    fark = _yuvarla(puanli[0]["ortalama"] - puanli[1]["ortalama"]) if len(puanli) > 1 else None
+    for o in ozet:
+        if o["gecerli_soru"] == 0:
+            uyarilar.append(f"\"{o['kart']}\" kartının hiç puanlanabilir sorusu yok.")
+    eksik = [o["kart"] for o in ozet if o["bozuk_soru"] >= KART_TEKRAR_BOZUK]
+    if eksik:
+        uyarilar.append("Çok bozuk soru olan kartlar: " + ", ".join(eksik) + ". Sonuç daha az güvenilir.")
+
+    for s in sorular:
+        s["_tepki"] = None if s["_skor"] is None else s.get("kart") == tahmin
+
+    tum_nabiz = [b for _, b in nabiz]
+    agirlik = {"gsr": 1.0, "nabiz": 0.0} if sadece_gsr else dict(KART_AGIRLIKLAR)
+    return {
+        "mod": "kart",
+        "kalibrasyon": kalibrasyon,
+        "ortalama_bpm": _yuvarla(st.fmean(tum_nabiz), 1) if tum_nabiz else None,
+        "ortalama_gsr": _yuvarla(st.fmean(gsr_v), 1),
+        "gurultu": None,
+        "kontrol_ortalama_skor": None,
+        "asil_esigi": None,
+        "yalan_orani": None,
+        "yalan_skoru": None,
+        "agirliklar": {**agirlik, "goruntu": 0.0},
+        "tepki_esigi": None,
+        "goruntu_kullanildi": False,
+        "kart_bulma": {
+            "tahmin": tahmin,
+            "fark": fark,
+            "siralama": siralama,
+            "sadece_gsr": sadece_gsr,
+            "nabiz_orani": _yuvarla(nabiz_orani),
+            "gecerli_soru": len(gecerli),
+            "bozuk_soru": sum(s["_bozuk"] for s in sorular if s.get("kart")),
+            "gercek_kart": oturum.get("gercek_kart"),
+        },
+        "sorular": [{
+            "sira": s["sira"], "tur": s["tur"], "metin": s["metin"], "cevap": s.get("cevap"),
+            "kart": s.get("kart"), "bozuk": s["_bozuk"],
+            "t": s["t"], "sure_sn": s.get("sure_sn"),
+            "gsr_tepki_mv": _yuvarla(s["_gsr"], 1), "nabiz_tepki_bpm": _yuvarla(s["_nabiz"], 1),
+            "gsr_z": _yuvarla(s["_gsr_z"]), "nabiz_z": _yuvarla(s["_nabiz_z"]), "goruntu_z": None,
+            "skor": _yuvarla(s["_skor"]), "tepki_var": s["_tepki"], "uyarilar": s["_uyarilar"],
+        } for s in sorted(sorular, key=lambda s: s["sira"])],
+        "uyarilar": uyarilar,
+    }
+
+
 def sonuclari_kaydet(vt, oturum: dict, sonuc: dict) -> None:
     """Analiz sonucunu veritabanına yazar (oturum özeti + soru soru tepkiler)."""
     k = sonuc["kalibrasyon"]
@@ -327,6 +489,8 @@ def sonuclari_kaydet(vt, oturum: dict, sonuc: dict) -> None:
         "yalan_orani": sonuc["yalan_orani"], "yalan_skoru": sonuc["yalan_skoru"],
         "ortalama_gsr": sonuc["ortalama_gsr"],
     }
+    if sonuc.get("mod") == "kart":
+        alanlar["tahmin_kart"] = sonuc["kart_bulma"]["tahmin"]
     if sonuc["ortalama_bpm"] is not None:
         alanlar["ortalama_bpm"] = sonuc["ortalama_bpm"]
     vt.oturum_guncelle(oturum["kayit_id"], **alanlar)

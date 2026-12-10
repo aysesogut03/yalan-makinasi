@@ -114,15 +114,25 @@ CREATE INDEX IF NOT EXISTS ix_goruntu_oturum ON goruntu_olcumleri(oturum_id, t);
 #   sorular.sure_sn             ölçüm başından beri geçen süre (gösterim için)
 #   sorular.gsr_tepki/nabiz_tepki  soru sonrası artış, normal değerlere göre z-skoru
 #   sorular.tepki_var           1: belirgin tepki, 0: yok, NULL: henüz analiz edilmedi
+#   sorular.kart                kart bulma testinde sorulan kart (ör. "maça 8"); diğer testlerde NULL
+#   sorular.bozuk               1: operatör "bozuk" işaretledi (kıpırdama, öksürük...), hesaba katılmaz
+#   oturumlar.tahmin_kart       kart bulma testinde en güçlü tepkinin çıktığı kart
+#   oturumlar.gercek_kart       test sonunda kişinin açtığı kart (isabeti ölçmek için)
 #   goruntu_olcumleri.ifade_skoru  0-1, ağız/kaş hareketliliği (kişinin baz çizgisine göre); kalibrasyonda NULL
 #   goruntu_olcumleri.kirpma_dk    dakikadaki göz kırpma (son 30 sn); bakis_kacirma/mikro_ifade son 10 sn'deki sayı
 
 OTURUM_SONUC_ALANLARI = {
     "ortalama_bpm", "ortalama_gsr", "sure_sn",
     "normal_bpm", "normal_bpm_std", "normal_gsr", "normal_gsr_std",
-    "yalan_orani", "yalan_skoru", "klasor_adi",
+    "yalan_orani", "yalan_skoru", "klasor_adi", "tahmin_kart", "gercek_kart",
 }
 SORU_ANALIZ_ALANLARI = {"gsr_tepki", "nabiz_tepki", "skor", "tepki_var"}
+
+# Sonradan eklenen sütunlar: eski veritabanlarına kur() sırasında eklenir (veri silinmez)
+_EK_SUTUNLAR = {
+    "sorular": {"kart": "TEXT", "bozuk": "INTEGER NOT NULL DEFAULT 0"},
+    "oturumlar": {"tahmin_kart": "TEXT", "gercek_kart": "TEXT"},
+}
 
 
 def veritabani_adresi() -> str | None:
@@ -239,6 +249,15 @@ def kur() -> None:
         for komut in sema.split(";"):
             if komut.strip():
                 db.calistir(komut)
+        for tablo, sutunlar in _EK_SUTUNLAR.items():
+            if pg:
+                for ad, tip in sutunlar.items():
+                    db.calistir(f"ALTER TABLE {tablo} ADD COLUMN IF NOT EXISTS {ad} {tip}")
+            else:
+                var = {r["name"] for r in db.hepsi(f"PRAGMA table_info({tablo})")}
+                for ad, tip in sutunlar.items():
+                    if ad not in var:
+                        db.calistir(f"ALTER TABLE {tablo} ADD COLUMN {ad} {tip}")
         if pg:
             # Supabase, public şemadaki tabloları otomatik olarak bir web API'sine açar;
             # bu API'nin anahtarı gizli değildir. RLS açık ve hiç izin (policy) yokken o
@@ -342,17 +361,18 @@ def oturum_sil(oturum_id: int) -> bool:
 
 # --- SORULAR ---
 
-def soru_ekle(oturum_id: int, metin: str, tur: str, t: float, sure_sn: float | None) -> dict:
+def soru_ekle(oturum_id: int, metin: str, tur: str, t: float, sure_sn: float | None,
+              kart: str | None = None) -> dict:
     with baglan() as db:
         sira = db.deger("SELECT COALESCE(MAX(sira), 0) + 1 AS sira FROM sorular WHERE oturum_id = ?", (oturum_id,))
         return db.bir(
-            "INSERT INTO sorular (oturum_id, sira, metin, tur, t, sure_sn) VALUES (?, ?, ?, ?, ?, ?) RETURNING *",
-            (oturum_id, sira, metin, tur, t, sure_sn),
+            "INSERT INTO sorular (oturum_id, sira, metin, tur, t, sure_sn, kart) VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING *",
+            (oturum_id, sira, metin, tur, t, sure_sn, kart),
         )
 
 
 def soru_guncelle(oturum_id: int, sira: int, **alanlar) -> dict | None:
-    izinli = SORU_ANALIZ_ALANLARI | {"cevap"}
+    izinli = SORU_ANALIZ_ALANLARI | {"cevap", "bozuk"}
     bilinmeyen = set(alanlar) - izinli
     if bilinmeyen:
         raise ValueError(f"Bilinmeyen soru alanı: {sorted(bilinmeyen)}")

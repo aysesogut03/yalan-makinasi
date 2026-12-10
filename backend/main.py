@@ -14,7 +14,7 @@ import ayarlar
 import veritabani as vt
 import goruntu
 import kart
-from schemas import LoginRequest, KatilimciCreate, OturumCreate, OturumBitis, SoruSor, SoruCevap
+from schemas import LoginRequest, KatilimciCreate, OturumCreate, OturumBitis, SoruSor, SoruCevap, SoruBozuk, GercekKart
 from auth import authenticate_user, create_access_token
 from kayit_okuyucu import (
     CanliOkuyucu, canli_mi, en_guncel_oturum, oturum_klasorleri, oturum_meta, oturum_ozeti, KAYIT_DIZINI,
@@ -281,8 +281,30 @@ def soru_sor(kayit_id: str, soru: SoruSor):
     metin = soru.metin.strip()
     if not metin:
         raise HTTPException(status_code=400, detail="Soru metni boş olamaz")
-    yeni = vt.soru_ekle(oturum["id"], metin, soru.tur, soruldugu_an, soru.sure_sn)
+    kart = (soru.kart or "").strip() or None
+    yeni = vt.soru_ekle(oturum["id"], metin, soru.tur, soruldugu_an, soru.sure_sn, kart)
     return {"status": "success", "data": yeni}
+
+
+# Operatör, kişinin kıpırdadığı/öksürdüğü/konuştuğu soruyu "bozuk" işaretler: analizde sayılmaz
+@app.put("/api/oturumlar/kayit/{kayit_id}/sorular/{sira}/bozuk")
+def soru_bozuk(kayit_id: str, sira: int, istek: SoruBozuk):
+    oturum = _oturum_veya_404(kayit_id)
+    soru = vt.soru_guncelle(oturum["id"], sira, bozuk=int(istek.bozuk))
+    if soru is None:
+        raise HTTPException(status_code=404, detail="Soru bulunamadı")
+    return {"status": "success", "data": soru}
+
+
+# Kart bulma testinin sonunda kişi kartını açar: gerçek kart isabeti ölçmek için kaydedilir
+@app.put("/api/oturumlar/{oturum_id}/gercek-kart")
+def gercek_kart_kaydet(oturum_id: int, istek: GercekKart):
+    oturum = vt.oturum_getir(oturum_id=oturum_id)
+    if oturum is None:
+        raise HTTPException(status_code=404, detail="Oturum bulunamadı")
+    kart = (istek.kart or "").strip() or None
+    vt.oturum_guncelle(oturum["kayit_id"], gercek_kart=kart)
+    return {"status": "success", "data": vt.oturum_getir(oturum_id=oturum_id)}
 
 
 @app.put("/api/oturumlar/kayit/{kayit_id}/sorular/{sira}")

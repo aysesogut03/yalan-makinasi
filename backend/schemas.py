@@ -53,6 +53,15 @@ class SoruSor(BaseModel):
     metin: str
     tur: SoruTuru = "asil"
     sure_sn: Optional[float] = None  # Arayüzdeki ölçüm süresi (gösterim için)
+    kart: Optional[str] = None       # Kart bulma testinde sorulan kart; ısınma/tampon sorusunda boş
+
+
+class SoruBozuk(BaseModel):
+    bozuk: bool
+
+
+class GercekKart(BaseModel):
+    kart: Optional[str] = None       # Test sonunda kişinin açtığı kart (boş: silinir)
 
 
 class SoruCevap(BaseModel):

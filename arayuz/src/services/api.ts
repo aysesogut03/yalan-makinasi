@@ -107,13 +107,23 @@ export const sessionService = {
   },
   askQuestion: async (
     kayitId: string,
-    data: { metin: string; tur: SoruTuru; sure_sn?: number },
+    data: { metin: string; tur: SoruTuru; sure_sn?: number; kart?: string },
   ): Promise<Soru> => {
     const response = await api.post(`/oturumlar/kayit/${kayitId}/sorular`, data);
     return response.data.data;
   },
   answerQuestion: async (kayitId: string, sira: number, cevap: 'evet' | 'hayir'): Promise<Soru> => {
     const response = await api.put(`/oturumlar/kayit/${kayitId}/sorular/${sira}`, { cevap });
+    return response.data.data;
+  },
+  // Kart bulma testi: operatör soruyu "bozuk" işaretler (kıpırdama, öksürük, konuşma...)
+  markBroken: async (kayitId: string, sira: number, bozuk: boolean): Promise<Soru> => {
+    const response = await api.put(`/oturumlar/kayit/${kayitId}/sorular/${sira}/bozuk`, { bozuk });
+    return response.data.data;
+  },
+  // Kart bulma testi: test sonunda kişinin açtığı kart
+  setRealCard: async (oturumId: number, kart: string | null): Promise<OturumDetay> => {
+    const response = await api.put(`/oturumlar/${oturumId}/gercek-kart`, { kart });
     return response.data.data;
   },
 };
@@ -131,6 +141,8 @@ export interface Soru {
   nabiz_tepki?: number | null; // z-skoru
   skor?: number | null;
   tepki_var?: number | null;   // 1 / 0 / null (analiz edilmedi)
+  kart?: string | null;        // kart bulma testinde sorulan kart
+  bozuk?: number;              // 1: operatör bozuk işaretledi
 }
 
 export interface Katilimci {
@@ -147,9 +159,14 @@ export interface Katilimci {
 export interface PlanliSoru {
   metin: string;
   tur: SoruTuru;
+  kart?: string;   // kart bulma testi: sorulan kart (ısınma/tampon sorusunda yok)
+  tur_no?: number; // kart bulma testi: 0 ısınma, 1-3 tur, 99 test sonunda yeniden sorulan
 }
 
+export type SoruModu = 'kart' | 'klasik';
+
 export const soruPlaniAnahtari = (kayitId: string) => `soruPlani_${kayitId}`;
+export const soruModuAnahtari = (kayitId: string) => `soruModu_${kayitId}`;
 
 export interface OturumDetay {
   id: number;
@@ -171,6 +188,8 @@ export interface OturumDetay {
   normal_gsr_std: number | null;
   yalan_orani: number | null;
   yalan_skoru: number | null;
+  tahmin_kart?: string | null;
+  gercek_kart?: string | null;
   soru_sayisi: number;
   sorular: Soru[];
 }
@@ -188,6 +207,28 @@ export interface AnalizSorusu {
   skor: number | null;
   tepki_var: boolean | null;
   uyarilar: string[];
+  kart?: string | null;
+  bozuk?: boolean;
+}
+
+export interface KartSiralamasi {
+  kart: string;
+  ortalama: number | null;
+  soru_sayisi: number;
+  gecerli_soru: number;
+  bozuk_soru: number;
+  sira: number;
+}
+
+export interface KartBulmaSonucu {
+  tahmin: string | null;
+  fark: number | null;          // 1. ve 2. kartın ortalama skor farkı
+  siralama: KartSiralamasi[];
+  sadece_gsr: boolean;          // nabız verisi kötüydü, yalnızca GSR kullanıldı
+  nabiz_orani: number;
+  gecerli_soru: number;
+  bozuk_soru: number;
+  gercek_kart: string | null;
 }
 
 export interface AnalizSonucu {
@@ -201,7 +242,9 @@ export interface AnalizSonucu {
   ortalama_bpm: number | null;
   ortalama_gsr: number | null;
   kontrol_ortalama_skor: number | null;
-  asil_esigi: number;
+  asil_esigi: number | null;
+  mod?: 'kart';
+  kart_bulma?: KartBulmaSonucu;
   yalan_orani: number | null;
   yalan_skoru: number | null;
   agirliklar?: { gsr: number; nabiz: number; goruntu: number };

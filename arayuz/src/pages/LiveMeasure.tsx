@@ -3,9 +3,11 @@ import { Play, Square, Activity, Droplets, HeartPulse, UserRound } from 'lucide-
 import { SensorCard } from '../components/SensorCard';
 import { LiveChart } from '../components/LiveChart';
 import { SoruPaneli } from '../components/SoruPaneli';
+import { KartSoruPaneli } from '../components/KartSoruPaneli';
+import { KartSonucu } from '../components/KartSonucu';
 import { GoruntuCanliKart } from '../components/GoruntuCanliKart';
 import { BaglantiDurumu, useOlcumStream } from '../services/websocket';
-import { sessionService, Katilimci, OturumDetay } from '../services/api';
+import { sessionService, Katilimci, KartBulmaSonucu, OturumDetay, soruModuAnahtari } from '../services/api';
 
 interface LiveMeasureProps {
   onDurum?: (durum: BaglantiDurumu) => void;
@@ -19,6 +21,12 @@ export const LiveMeasure: React.FC<LiveMeasureProps> = ({ onDurum, onGoToVision 
   // Ölçülen kişi: aktif oturumun katılımcısı (sayfa yenilense de backend'den alınır)
   const [aktif, setAktif] = useState<(OturumDetay & { katilimci: Katilimci | null }) | null>(null);
   const [aktifYok, setAktifYok] = useState(false);
+  // Soru modu oturum açılırken seçildi (Yeni Oturum); Durdur'dan sonra da aynı panel kalsın
+  const [mod] = useState(() => {
+    const k = sessionStorage.getItem('aktifOturumId');
+    return k ? sessionStorage.getItem(soruModuAnahtari(k)) ?? 'klasik' : 'klasik';
+  });
+  const [kartSonuc, setKartSonuc] = useState<{ sonuc: KartBulmaSonucu; oturumId: number } | null>(null);
   useEffect(() => {
     const kayitId = sessionStorage.getItem('aktifOturumId');
     if (!kayitId) {
@@ -99,7 +107,10 @@ export const LiveMeasure: React.FC<LiveMeasureProps> = ({ onDurum, onGoToVision 
       });
       sessionStorage.removeItem('aktifOturumId');
       sessionStorage.setItem('sonOturumId', String(sonuc.data.id));
-      if (sonuc.analiz && sonuc.analiz.yalan_skoru != null) {
+      if (sonuc.analiz?.kart_bulma) {
+        setKartSonuc({ sonuc: sonuc.analiz.kart_bulma, oturumId: sonuc.data.id });
+        setKayitMesaji('Oturum kaydedildi ve analiz edildi. Sonuç aşağıda; ayrıntılar Oturum Özeti sayfasında.');
+      } else if (sonuc.analiz && sonuc.analiz.yalan_skoru != null) {
         const asil = sonuc.analiz.sorular.filter((s) => s.tur === 'asil' && s.tepki_var !== null);
         const tepkili = asil.filter((s) => s.tepki_var).length;
         setKayitMesaji(
@@ -124,6 +135,7 @@ export const LiveMeasure: React.FC<LiveMeasureProps> = ({ onDurum, onGoToVision 
       clear();
       setElapsed(0);
       setKayitMesaji('');
+      setKartSonuc(null);
     }
     setRunning((r) => !r);
   };
@@ -235,8 +247,15 @@ export const LiveMeasure: React.FC<LiveMeasureProps> = ({ onDurum, onGoToVision 
       {/* Görüntü işleme (kamera) */}
       <GoruntuCanliKart onGoToVision={onGoToVision} />
 
+      {/* Kart bulma sonucu (test bitince) */}
+      {kartSonuc && <KartSonucu sonuc={kartSonuc.sonuc} oturumId={kartSonuc.oturumId} />}
+
       {/* Soru sorma */}
-      <SoruPaneli running={running} elapsed={elapsed} />
+      {mod === 'kart' ? (
+        <KartSoruPaneli running={running} elapsed={elapsed} onTestBitti={() => running && toggle()} />
+      ) : (
+        <SoruPaneli running={running} elapsed={elapsed} />
+      )}
 
       {/* Ana grafik */}
       <LiveChart dataStream={dataStream} />
