@@ -5,7 +5,7 @@ import { VARSAYILAN_PLAN } from '../services/soruPlani';
 import { useAyarlar } from '../services/ayarlar';
 
 // Soru sorma paneli. Yeni Oturum'da hazırlanan sorular (nötr, kontrol ve asıl, karışık sırada)
-// sırayla gelir; yazmak gerekmez. İlk soru 60 sn'lik kalibrasyondan, sonrakiler bir önceki
+// sırayla gelir; yazmak gerekmez. İlk soru 30 sn'lik kalibrasyondan, sonrakiler bir önceki
 // sorudan 15 sn sonra açılır. "Soruyu sor"a basıldığı an bilgisayar saatiyle kaydedilir; bu zaman
 // veri hattının CSV'lerindeki "t" ile aynı saattir, böylece her sorudan sonraki GSR ve nabız
 // tepkisi bulunabilir. Ölçüm sırasında sıradaki sorular düzenlenebilir, silinebilir ve yeni soru
@@ -17,7 +17,7 @@ interface SoruPaneliProps {
 }
 
 // Varsayılanlar; Ayarlar sayfasından değiştirilebilir (backend kapalıysa bunlar kullanılır)
-const VARSAYILAN_DINLENME_SN = 60;      // Kalibrasyon: ilk sorudan önce sakin bekleme
+const VARSAYILAN_DINLENME_SN = 30;      // Kalibrasyon: ilk sorudan önce sakin bekleme
 const VARSAYILAN_SORU_ARALIGI_SN = 15;  // GSR tepkisi birkaç saniyede başlar ve yavaş söner; tepkiler karışmasın
 
 

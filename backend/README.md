@@ -23,7 +23,9 @@ Veritabanı: PostgreSQL (aws-1-eu-central-1.pooler.supabase.com:5432)
 ## Kurulum (ilk kez)
 
 1. Proje sahibinden bağlantı adresini **özel mesajla** iste (gruba yazılmaz, git'e konmaz).
-2. `backend/.env` dosyasını oluştur, içine tek satır yaz:
+2. `backend/.env.example` dosyasını kopyalayıp adını `backend/.env` yap
+   (Windows: `copy backend\.env.example backend\.env`, macOS: `cp backend/.env.example backend/.env`)
+   ve içindeki satırı gerçek adresle doldur:
    ```
    DATABASE_URL=postgresql://postgres.<proje>:<şifre>@aws-1-eu-central-1.pooler.supabase.com:5432/postgres
    ```

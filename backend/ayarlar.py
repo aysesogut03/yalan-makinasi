@@ -22,7 +22,7 @@ from pathlib import Path
 DOSYA = Path(__file__).resolve().parent / "ayarlar.json"
 
 VARSAYILAN = {
-    "olcum": {"kalibrasyon_sn": 60, "soru_araligi_sn": 15},
+    "olcum": {"kalibrasyon_sn": 30, "soru_araligi_sn": 15},
     "analiz": {"agirliklar": {"gsr": 0.55, "nabiz": 0.25, "goruntu": 0.20}, "tepki_esigi": 2.0},
     "sorular": {
         "notr": [

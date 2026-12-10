@@ -55,7 +55,7 @@ const zaman = (sn: number | null) =>
 export const KartSoruPaneli: React.FC<Props> = ({ running, elapsed, onTestBitti }) => {
   const kayitId = sessionStorage.getItem('aktifOturumId');
   const ayarlar = useAyarlar();
-  const DINLENME_SN = ayarlar?.olcum.kalibrasyon_sn ?? 60;
+  const DINLENME_SN = ayarlar?.olcum.kalibrasyon_sn ?? 30;
   const ARALIK_SN = KART_SORU_ARALIGI_SN;
 
   const [plan, setPlan] = useState<PlanliSoru[]>(() => planiOku(kayitId));

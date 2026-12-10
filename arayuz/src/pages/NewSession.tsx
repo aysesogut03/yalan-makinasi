@@ -24,7 +24,7 @@ export const NewSession: React.FC<NewSessionProps> = ({ onGoToMeasure }) => {
   const [notr, setNotr] = useState<string[]>(NOTR_SORULAR);
   const [kontrol, setKontrol] = useState<string[]>(KONTROL_SORULAR);
   const [asil, setAsil] = useState<string[]>(ASIL_SORULAR);
-  const [olcum, setOlcum] = useState({ kalibrasyon_sn: 60, soru_araligi_sn: 15 });
+  const [olcum, setOlcum] = useState({ kalibrasyon_sn: 30, soru_araligi_sn: 15 });
   // Kart bulma testi (varsayılan) ya da klasik kontrol sorusu testi
   const [mod, setMod] = useState<SoruModu>('kart');
   const [kartlar, setKartlar] = useState<string[]>(VARSAYILAN_KARTLAR);
