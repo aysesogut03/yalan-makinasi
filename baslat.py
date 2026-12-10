@@ -161,6 +161,8 @@ def parcalari_hazirla(argumanlar: argparse.Namespace) -> tuple[list[Parca], str 
         kamera = ["--camera", argumanlar.kamera] if argumanlar.kamera else []
         if argumanlar.arka:
             kamera += ["--backend", argumanlar.arka]
+        if not WINDOWS:
+            kamera += ["--no-preview"]
         parcalar.append(Parca("görüntü", [str(ortam_python(goruntu)), "server.py", "--port", "8001"] + kamera, goruntu, 8001,
                               bekleme_s=90))
     elif argumanlar.sahte_goruntu:

@@ -139,7 +139,7 @@ yalanmakinesi/
 
 | Konu | Karar | Durum |
 |---|---|---|
-| Bilgisayar tarafı dili | Python 3.10 ya da daha yenisi | Veri hattında kullanılıyor; ekip geneli için öneri |
+| Bilgisayar tarafı dili | Python 3.12 (görüntü işleme 3.9–3.12 ister) | Kararlaştırıldı; sürüm `.python-version` dosyasında |
 | ESP32 dili | C++ (Arduino) | Öneri |
 | ESP32 ile bilgisayar arası bağlantı | USB seri | Öneri; kesinleşmedi |
 | Kod paylaşımı | Ortak git deposu | Kararlaştırıldı, açılacak |
@@ -164,7 +164,12 @@ yalanmakinesi/
 
 ## 12. Tek komutla çalıştırma
 
-Proje kökündeki `baslat.py` bütün sistemi tek komutla açar: backend, arayüz, ESP32 kaynağı ve veri hattı sırayla başlar, hazır olunca tarayıcı açılır. Ctrl+C hepsini birlikte kapatır. Yalnızca Python 3.10+ ve Node.js gerekir. Windows'ta `python3` yerine `python` yazılır.
+Proje kökündeki `baslat.py` bütün sistemi tek komutla açar: backend, arayüz, ESP32 kaynağı ve veri hattı sırayla başlar, hazır olunca tarayıcı açılır. Ctrl+C hepsini birlikte kapatır. Windows'ta `python3` yerine `python` yazılır.
+
+Önce iki program kurulmalı; `--kur` bunları indirmez:
+
+- **Python 3.12** ([python.org](https://www.python.org/downloads/)). Görüntü işleme yalnızca 3.9–3.12 ile çalışır (mediapipe), 3.13 ve üstüyle çalışmaz. Gereken sürüm kökteki `.python-version` dosyasında yazar.
+- **Node.js** ([nodejs.org](https://nodejs.org)), arayüz için.
 
 | Komut | Ne yapar |
 |---|---|

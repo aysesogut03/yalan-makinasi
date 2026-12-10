@@ -12,3 +12,4 @@ backend/.env
 backend/ayarlar.json
 backend/sinyal_onbellek/
 backend/goruntu_sunucusu.log
+hazir_veri_setleri/
