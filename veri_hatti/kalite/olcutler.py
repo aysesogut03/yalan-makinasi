@@ -7,7 +7,9 @@
 #   temizlenir, art arda gelen iki temiz aralığın farkları alınır ve bu farkların standart
 #   sapması (ms) hesaplanır. GSR gürültüsü: art arda iki ölçümün farkının standart sapması
 #   √2'ye bölünür; yavaş değişen gerçek sinyal 20 ms'de neredeyse hiç değişmediği için bu
-#   değer ölçüm gürültüsünü verir.
+#   değer ölçüm gürültüsünü verir. GSR'ın ESP32'nin güvenilir aralığı (11 dB ayarında 150–
+#   2450 mV; 150 mV'un altı ~142 mV'ta takılır) dışında kaldığı oran da ölçülür: Grove'da terleme
+#   değeri düşürdüğü için alt sınıra dayanan kayıtta tepkiler kırpılır.
 
 import math
 import statistics as st
@@ -19,12 +21,14 @@ ATIM_SAPMA = 0.30
 ATIMSIZ_BOSLUK_SN = 2.0
 OLCUM_BOSLUK_SN = 0.1
 ELEKTROT_YOK_MV = 1950
-DOYGUN_ALT_MV, DOYGUN_UST_MV = 5, 3250
+ADC_ALT_MV, ADC_UST_MV = 150, 3100
+EN_COK_SINIR_ZAYIF, EN_COK_SINIR_GUVENILMEZ = 0.01, 0.10
 DUZ_GSR_MV = 1.0
 EN_AZ_FARK = 20
 EN_AZ_SURE_SN = 120
 
 NABIZ_URETILMIS_MS = 20
+NABIZ_GENEL_OYNAMA_MS = 25
 NABIZ_UYGUN_MS = 110
 NABIZ_ZAYIF_MS = 150
 GSR_UYGUN_MV = 10
@@ -109,11 +113,14 @@ def atimsiz_oran(atimlar: list[float], bas: float, son: float) -> float:
     return bosluk / sure
 
 
-def nabiz_karari(fark_sapmasi_ms: float | None, atimsiz: float) -> tuple[str, str]:
+def nabiz_karari(fark_sapmasi_ms: float | None, atimsiz: float, aralik_sapmasi_ms: float = 0.0) -> tuple[str, str]:
     if fark_sapmasi_ms is None:
         return "olculemedi", "temiz atım çok az; parmak sensörde durmadı ya da atım yakalanmadı"
-    if fark_sapmasi_ms < NABIZ_URETILMIS_MS:
+    if fark_sapmasi_ms < NABIZ_URETILMIS_MS and aralik_sapmasi_ms < NABIZ_GENEL_OYNAMA_MS:
         return "uretilmis", "atımlar fazla düzenli: gerçek kalp atımı değil, ortalamadan üretilmiş olabilir"
+    if fark_sapmasi_ms < NABIZ_URETILMIS_MS:
+        return "zayif", (f"atımlar gerçek (aralıklar genel olarak {aralik_sapmasi_ms:.0f} ms oynuyor) ama atımdan "
+                         "atıma değişim düşük: nabız yüksek olabilir ya da sensör atım zamanını yumuşatıyor olabilir")
     if atimsiz > EN_COK_ATIMSIZ_ORAN:
         return "guvenilmez", f"kaydın %{atimsiz * 100:.0f}'inde 2 sn'den uzun atımsız boşluk var"
     if fark_sapmasi_ms <= NABIZ_UYGUN_MS:
@@ -127,7 +134,8 @@ def nabiz_olc(atimlar: list[float], bas: float, son: float) -> Nabiz:
     temiz = temiz_araliklar(atimlar)
     sapma = ardisik_fark_sapmasi_ms(temiz)
     bos = atimsiz_oran(atimlar, bas, son)
-    karar, aciklama = nabiz_karari(sapma, bos)
+    genel = st.pstdev(d for _, d in temiz) * 1000 if len(temiz) > 1 else 0.0
+    karar, aciklama = nabiz_karari(sapma, bos, genel)
     return Nabiz(
         atim_sayisi=len(atimlar),
         temiz_oran=len(temiz) / (len(atimlar) - 1) if len(atimlar) > 1 else 0.0,
@@ -151,10 +159,15 @@ def gsr_karari(gurultu: float | None, elektrotsuz: float, doygun: float, sapma: 
         return "olculemedi", "GSR ölçümü yok"
     if elektrotsuz > EN_COK_ELEKTROTSUZ_ORAN:
         return "guvenilmez", f"kaydın %{elektrotsuz * 100:.0f}'inde elektrotlar parmakta değil (>{ELEKTROT_YOK_MV} mV)"
-    if doygun > EN_COK_ELEKTROTSUZ_ORAN:
-        return "guvenilmez", "değer ölçüm sınırına dayanmış (0 ya da 3300 mV civarı); bağlantıyı kontrol et"
+    sinir_notu = (f"kaydın %{doygun * 100:.0f}'i ESP32'nin güvenilir ölçüm aralığının dışında "
+                  f"({ADC_ALT_MV}–{ADC_UST_MV} mV); terleme tepkileri kırpılıyor. GSR modülünün ayar vidasıyla "
+                  "dinlenmedeki değer yükseltilmeli")
+    if doygun > EN_COK_SINIR_GUVENILMEZ:
+        return "guvenilmez", sinir_notu
     if sapma < DUZ_GSR_MV:
         return "guvenilmez", "GSR hiç değişmiyor; sensör ya da kablo bağlı olmayabilir"
+    if doygun > EN_COK_SINIR_ZAYIF:
+        return "zayif", sinir_notu
     if gurultu <= GSR_UYGUN_MV:
         return "uygun", "gürültü düşük; GSR modelde kullanılabilir"
     if gurultu <= GSR_ZAYIF_MV:
@@ -167,7 +180,7 @@ def gsr_olc(degerler: list[float]) -> Gsr:
         return Gsr(None, None, None, None, 0.0, 0.0, *gsr_karari(None, 0.0, 0.0, 0.0))
     takili = [v for v in degerler if v <= ELEKTROT_YOK_MV] or degerler
     elektrotsuz = 1 - len([v for v in degerler if v <= ELEKTROT_YOK_MV]) / len(degerler)
-    doygun = len([v for v in degerler if v <= DOYGUN_ALT_MV or v >= DOYGUN_UST_MV]) / len(degerler)
+    doygun = len([v for v in degerler if v < ADC_ALT_MV or v >= ADC_UST_MV]) / len(degerler)
     gurultu = gsr_gurultusu_mv(takili)
     karar, aciklama = gsr_karari(gurultu, elektrotsuz, doygun, st.pstdev(takili))
     return Gsr(

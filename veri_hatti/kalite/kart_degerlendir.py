@@ -6,7 +6,8 @@
 # AYRINTI: hazir_veri_setleri/README.md, 7. bölümdeki model uygulanır; sistemin analiz
 #   koduna (backend/analiz.py) dokunulmaz. Her soru için:
 #     GSR tepkisi  = sorudan önceki 2 sn'nin ortalaması − soru sonrası 1–6 sn'nin en düşüğü (mV;
-#                    Grove'da terleme değeri düşürür, yani pozitif = terleme arttı)
+#                    Grove'da terleme değeri düşürür, yani pozitif = terleme arttı). Değer ESP32'nin
+#                    güvenilir alt sınırına (150 mV) inmişse tepki kırpılmıştır; o soru GSR'da sayılmaz.
 #     nabız tepkisi = sorudan önceki 6 sn'nin ortalama nabzı − soru sonrası 1–8 sn'ninki
 #                    (BPM; pozitif = nabız düştü, model yalanda düşüş buldu)
 #   Bir kartın her sorusu, diğer kartların sorularına göre z-skoruna çevrilir (en küçük sapma
@@ -25,7 +26,7 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
-from .olcutler import temiz_araliklar
+from .olcutler import ADC_ALT_MV, temiz_araliklar
 
 GSR_ONCE, GSR_SONRA = (-2.0, 0.0), (1.0, 6.0)
 NABIZ_ONCE, NABIZ_SONRA = (-6.0, 0.0), (1.0, 8.0)
@@ -68,7 +69,8 @@ def gsr_tepkisi(zaman: list[float], deger: list[float], t: float) -> float | Non
     once = _aralik(zaman, deger, t + GSR_ONCE[0], t + GSR_ONCE[1])
     sonra = _aralik(zaman, deger, t + GSR_SONRA[0], t + GSR_SONRA[1])
     if (len(once) < MIN_DOLULUK * OLCUM_HZ * (GSR_ONCE[1] - GSR_ONCE[0])
-            or len(sonra) < MIN_DOLULUK * OLCUM_HZ * (GSR_SONRA[1] - GSR_SONRA[0])):
+            or len(sonra) < MIN_DOLULUK * OLCUM_HZ * (GSR_SONRA[1] - GSR_SONRA[0])
+            or min(sonra) < ADC_ALT_MV):
         return None
     return st.fmean(once) - min(sonra)
 
@@ -166,10 +168,19 @@ def rapor(klasor: Path, gizli: str | None = None) -> str:
     tahmin = next((k for k in sonuclar if k.skor is not None), None)
     if tahmin:
         satirlar.append(f"Sistemin tahmini (en yüksek skor): {tahmin.kart}")
+    else:
+        satirlar.append("Sistemin tahmini: yok. GSR hiçbir soruda ölçülemedi (çoğunlukla değer ESP32'nin "
+                        "150 mV alt sınırında kırpıldığı için); model GSR olmadan karar vermez.")
     if gizli:
         sira = next((i for i, k in enumerate(sonuclar, 1) if k.kart == gizli), None)
         if sira is None:
             satirlar.append(f"'{gizli}' adlı kart soru listesinde yok; adını sorular.csv'deki gibi yazın.")
+        elif sonuclar[sira - 1].skor is None:
+            satirlar.append("Gizlenen kartın model skoru yok.")
+            for ad, alan in (("yalnız GSR", "gsr_z"), ("yalnız nabız", "nabiz_z")):
+                sirali = sorted((k for k in sonuclar if getattr(k, alan) is not None), key=lambda k: -getattr(k, alan))
+                yer = next((i for i, k in enumerate(sirali, 1) if k.kart == gizli), None)
+                satirlar.append(f"  {ad} sıralamasında gizlenen kart: {yer if yer else '—'}. sırada")
         else:
             satirlar.append(f"Gizlenen kart {sira}. sırada ({len(sonuclar)} kart içinde). "
                             + ("TAHMİN DOĞRU." if sira == 1 else "Tahmin tutmadı."))

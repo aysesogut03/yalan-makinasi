@@ -10,6 +10,7 @@
 #   okuyucunun yazdığı biçimde dosyalar oluşturup raporu baştan sona çalıştırır.
 
 import csv
+import math
 import random
 import tempfile
 import unittest
@@ -37,6 +38,15 @@ class NabizTesti(unittest.TestCase):
     def test_tam_duzenli_atimlar_uretilmis_sayilir(self):
         atimlar = [i * 0.8 for i in range(1, 200)]
         self.assertEqual(nabiz_olc(atimlar, 0, 160).karar, "uretilmis")
+
+    def test_yumusatilmis_gercek_atimlar_zayif(self):
+        t, atimlar, i = 0.0, [], 0
+        while t < 180:
+            t += 0.7 + 0.06 * math.sin(i / 8) + random.Random(i).gauss(0, 0.008)
+            atimlar.append(t); i += 1
+        nabiz = nabiz_olc(atimlar, 0, 180)
+        self.assertLess(nabiz.fark_sapmasi_ms, 20)
+        self.assertEqual(nabiz.karar, "zayif")
 
     def test_gercege_benzer_atimlar_uygun(self):
         nabiz = nabiz_olc(atimlar_uret(180, 0.8, 30), 0, 180)
@@ -85,6 +95,18 @@ class GsrTesti(unittest.TestCase):
 
     def test_hic_degismeyen_gsr(self):
         self.assertEqual(gsr_olc([999.0] * 9000).karar, "guvenilmez")
+
+    def test_olcum_tabanina_dayanan_gsr(self):
+        degerler = [max(142.0, v) for v in gsr_uret(180, 190, 4)]
+        degerler[:3000] = [142.0] * 3000
+        gsr = gsr_olc(degerler)
+        self.assertEqual(gsr.karar, "guvenilmez")
+        self.assertIn("kırpılıyor", gsr.aciklama)
+
+    def test_tabana_az_degen_gsr_zayif(self):
+        degerler = gsr_uret(180, 400, 4)
+        degerler[:500] = [142.0] * 500
+        self.assertEqual(gsr_olc(degerler).karar, "zayif")
 
 
 class GenelKararTesti(unittest.TestCase):
@@ -159,6 +181,14 @@ class KartTestiTesti(unittest.TestCase):
             klasor = Path(gecici)
             self.kart_testi_yaz(klasor, None)
             self.assertTrue(all(k.karar != "YALAN" for k in kartlari_degerlendir(kaydi_oku(klasor))))
+
+    def test_kirpilan_gsr_tepkisi_sayilmaz(self):
+        from kalite.kart_degerlendir import gsr_tepkisi
+        zaman = [i / 50 for i in range(1000)]
+        normal = [400.0 - (30 if 11 <= t <= 16 else 0) for t in zaman]
+        kirpik = [max(142.0, 170.0 - (60 if 11 <= t <= 16 else 0)) for t in zaman]
+        self.assertAlmostEqual(gsr_tepkisi(zaman, normal, 10.0), 30.0)
+        self.assertIsNone(gsr_tepkisi(zaman, kirpik, 10.0))
 
     def test_iptal_edilen_soru_sayilmaz(self):
         from kalite.kart_degerlendir import kaydi_oku
