@@ -13,4 +13,5 @@
 #   test_sozlesme.py     sözleşme
 #   test_uctan_uca.py    hepsi birlikte: sahte ESP32 → okuyucu → dosyalar
 #   test_hatali_veri.py  gerçek program, bilerek hatalı veriyle ve bağlantı kopmasıyla
+#   test_kalite.py       kalite raporu: uygun kaydı uygun, sorunlu kaydı sorunlu buluyor mu
 #   pyserial kurulu değilse (python3 -m unittest) bağlantıyla ilgili testler atlanır.

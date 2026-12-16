@@ -147,9 +147,11 @@ Gerektikçe yeni kodlar eklenir.
 
 | Tür | Biçim | Örnek | Açıklama |
 |---|---|---|---|
-| `D` ekran | `D,satır,metin` | `D,0,Tahmin: 7` | Küçük ekranın `satır` numaralı satırına (0–7) `metin` yazılır. Metin en fazla 21 karakter olabilir ve yalnızca ASCII içerir; Türkçe karakter kullanılmaz. (`gercek_devre` bunu henüz göstermiyor.) |
-| `G` görüntü | `G,skor` | `G,35` | Görüntü işlemenin canlı skoru (0–100), saniyede bir. `-1`: yüz yok ya da görüntü kapalı. ESP32 bunu ekrandaki STRES göstergesine %20 ağırlıkla katar. |
+| `D` ekran | `D,satır,metin` | `D,0,Tahmin: 7` | Küçük ekranın `satır` numaralı satırına (0–7) `metin` yazılır. Metin en fazla 21 karakter olabilir ve yalnızca ASCII içerir; Türkçe karakter kullanılmaz. |
+| `G` görüntü | `G,skor` | `G,35` | Görüntü işlemenin canlı skoru (0–100), saniyede bir. `-1`: yüz yok ya da görüntü kapalı. |
 | `R` sonuç | `R,skor` | `R,73` | Oturum bitince bilgisayarın birleşik tepki skoru (0–100, GSR + nabız + görüntü). `-1`: ekrandaki sonucu sil (yeni oturum). |
+
+Karttaki kod (`esp32/kart_kodu`, v7.5) bu satırları henüz okumuyor; gönderilirse yok sayılır, ölçümü etkilemez.
 
 Bu satırları backend gönderir (`backend/kart.py`): okuyucunun canlı yayınına (`ws://127.0.0.1:8765`) `{"komut": "G,35"}` yollar, okuyucu biçimi doğrulayıp seri porta yazar. Bilinmeyen ya da bozuk komutlar atılır. Sahte ESP32 gelen satırları `[ekran] bilgisayardan: ...` diye yazar.
 
@@ -280,6 +282,12 @@ veri_hatti/
 │   ├── kurallar.py      parçaların uyması gereken kurallar
 │   └── __main__.py      başlangıç dosyası: parçaları kurar ve çalıştırır
 │
+├── kalite/             KALİTE RAPORU: bir kaydın modelin veri seti için uygun olup olmadığını ölçer
+│   ├── olcutler.py      nabız (atım aralığı farkları), GSR gürültüsü, veri akışı ve kararlar
+│   ├── __main__.py      kayıt klasörünü okur, raporu yazar
+│   ├── kart_testi.py    arayüz olmadan kart testi: kaydı açar, soru anlarını kaydeder
+│   └── kart_degerlendir.py  kart testini modelin kurallarıyla değerlendirir
+│
 ├── sozlesme/           DİĞER GRUPLARLA ORTAK SÖZLÜK: onlara verdiğimiz verinin biçimi
 │   ├── kayitlar.py      Olcum, Atim, Olay gibi kayıt tipleri (CSV sütunları bunlar)
 │   └── kurallar.py      "kayıt alan her program al() ve kapat() metotlarına sahip olmalı" kuralı
@@ -351,6 +359,34 @@ python3 -m simulator --help       # sahte ESP32'nin ayarları (nabız, nefes, ka
 nc 127.0.0.1 7600                 # sahte ESP32'nin gönderdiği ham satırları gözle görmek için
 .venv/bin/python -m unittest -v   # bütün testler (pyserial olmadan çalıştırılırsa uçtan uca test atlanır)
 ```
+
+### Kalite raporu: kayıt veri seti için uygun mu?
+
+Gerçek devreden alınan kaydın modelde kullanılıp kullanılamayacağını ölçer. Ölçütler `hazir_veri_setleri/README.md`'deki sensör testi kuralından gelir:
+
+```
+.venv/bin/python -m kalite                                         # en son kayıt
+.venv/bin/python -m kalite kayitlar/2026-12-16_14-03-10 --bas 60 --sure 180   # yalnızca 60.–240. saniyeler
+```
+
+| Ölçüt | Uygun | Zayıf | Uygun değil |
+|---|---|---|---|
+| Nabız: ardışık atım aralığı farklarının sapması | ≤ 110 ms | 110–150 ms | > 150 ms ya da < 20 ms (atımlar üretilmiş) |
+| GSR gürültüsü | ≤ 10 mV | 10–20 mV | > 20 mV, elektrot takılı değil (> 1950 mV) ya da hiç değişmiyor |
+| Veri akışı | saniyede ≥ 45 ölçüm, boşluk ≤ %2 | | altı |
+
+Atım temizleme kuralı `backend/analiz.py`'deki `temiz_nabiz` ile aynıdır. Sensör testi için kişi sensörler takılıyken 2–3 dakika kıpırdamadan oturur; `--bas` ile alışma süresi atlanır. Sonuç "KISMEN: yalnızca GSR" çıkarsa model nabızsız sınırlarla çalışır.
+
+### Kart testi: veri, yalanı veri setindeki gibi ayırabiliyor mu?
+
+Arayüz ve backend açılmadan yapılır. Kişi 5 iskambil kartından birini gizlice seçer, operatör bilmez; her kart 3 turda karışık sırayla sorulur, kişi hepsine "Hayır" der (`hazir_veri_setleri/README.md`, Yöntem 1b):
+
+```
+.venv/bin/python -m kalite.kart_testi --adres /dev/cu.usbserial-0001 --kartlar "maça ası,kupa papazı,karo kızı,sinek valesi,kupa onlusu"
+.venv/bin/python -m kalite.kart_degerlendir --gizli "karo kızı"      # test bitince, seçilen kart öğrenilince
+```
+
+Araç ekranda sıradaki kartı gösterir; operatör kartın adını söylediği an Enter'a basar, o an kayıt klasöründeki `sorular.csv`'ye yazılır. Değerlendirme, modelin kurallarını uygular (GSR tepkisi, nabız düşüşü, diğer kartlara göre z-skoru, 3 tur ortalaması, 0,33 / 0,67 ağırlık) ve en yüksek skoru alan kartı tahmin eder.
 
 ## 8. Elektrikçilere notlar (öneri)
 
