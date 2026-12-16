@@ -7,17 +7,25 @@
 # AYRINTI: Uydurma atım ve GSR dizileriyle denenir: tam düzenli (üretilmiş) atımlar,
 #   gerçeğe benzer küçük oynamalı atımlar, çok oynak atımlar, çift sayılan atım, GSR gürültüsü,
 #   elektrotun takılı olmaması ve kaydın yalnızca bir bölümünün değerlendirilmesi. Son test,
-#   okuyucunun yazdığı biçimde dosyalar oluşturup raporu baştan sona çalıştırır.
+#   okuyucunun yazdığı biçimde dosyalar oluşturup raporu baştan sona çalıştırır. Ayrıca: testten
+#   önceki sensör kontrolü, nefes testi (nefesle salınan ve yumuşatılmış nabız), kart ekranının
+#   sunucusu (saati 3,7 sn kaymış, geç cevap veren uydurma bir ekranla) ve sonuç tablosu.
 
 import csv
+import json
 import math
 import random
 import tempfile
+import threading
+import time
 import unittest
+import urllib.error
+import urllib.request
 from pathlib import Path
 
 from kalite.__main__ import rapor
-from kalite.olcutler import akis_olc, ardisik_fark_sapmasi_ms, genel_karar, gsr_olc, nabiz_olc, temiz_araliklar
+from kalite.olcutler import (akis_olc, ardisik_fark_sapmasi_ms, genel_karar, gsr_olc, nabiz_olc, nefes_farki,
+                             nefes_karari, on_kontrol, temiz_araliklar)
 
 
 def atimlar_uret(sure_sn: float, aralik_sn: float, oynama_ms: float, tohum: int = 1) -> list[float]:
@@ -234,6 +242,196 @@ class RaporTesti(unittest.TestCase):
             metin = rapor(klasor, bas_sn=125, sure_sn=170)
             self.assertIn("NABIZ: UYGUN", metin)
             self.assertIn("170 sn", metin)
+
+
+class OnKontrolTesti(unittest.TestCase):
+    def test_sorunsuz(self):
+        self.assertEqual(on_kontrol([900.0] * 1500, 40, 30), [])
+
+    def test_gsr_alt_sinira_yakin(self):
+        self.assertIn("ayar vidası", on_kontrol([180.0] * 1500, 40, 30)[0])
+
+    def test_elektrot_takili_degil(self):
+        self.assertIn("parmakta değil", on_kontrol([2400.0] * 1500, 40, 30)[0])
+
+    def test_atim_gelmiyor(self):
+        self.assertIn("atım", on_kontrol([900.0] * 1500, 3, 30)[0])
+
+    def test_olcum_yok(self):
+        self.assertIn("ölçüm gelmiyor", on_kontrol([], 0, 30)[0])
+
+
+def nefesli_atimlar(sure_sn: float, salinim_bpm: float, tohum: int = 2) -> list[float]:
+    rastgele = random.Random(tohum)
+    t, atimlar = 0.0, []
+    while t < sure_sn:
+        bpm = 80 + salinim_bpm / 2 * math.sin(2 * math.pi * t / 10)
+        t += 60 / bpm + rastgele.gauss(0, 0.004)
+        atimlar.append(t)
+    return atimlar
+
+
+class NefesTesti(unittest.TestCase):
+    def test_nefesle_salinan_nabiz_yakalanir(self):
+        fark, dongu = nefes_farki(nefesli_atimlar(60, 16), [(0, 60)])
+        self.assertEqual(dongu, 6)
+        self.assertGreater(fark, 12)
+        self.assertEqual(nefes_karari(fark, 3.0)[0], "uygun")
+
+    def test_yumusatilmis_nabiz_yakalanamaz(self):
+        fark, _ = nefes_farki(nefesli_atimlar(60, 2), [(0, 60)])
+        self.assertLess(fark, 5)
+        self.assertEqual(nefes_karari(fark, fark)[0], "guvenilmez")
+
+    def test_nefesle_ilgisiz_oynama_yakaliyor_sayilmaz(self):
+        self.assertEqual(nefes_karari(12.0, 11.0)[0], "zayif")
+
+    def test_atim_yoksa_olculemedi(self):
+        self.assertEqual(nefes_karari(*[nefes_farki([], [(0, 60)])[0]] * 2)[0], "olculemedi")
+
+    def test_rapor_dosyadan(self):
+        from kalite.nefes_testi import bolumleri_yaz, rapor as nefes_raporu
+        with tempfile.TemporaryDirectory() as gecici:
+            klasor = Path(gecici)
+            t0 = 1800000000.0
+            normal = [t for t in atimlar_uret(60, 0.75, 25)]
+            yavas = [60 + t for t in nefesli_atimlar(60, 16)]
+            son = [120 + t for t in atimlar_uret(60, 0.75, 25, tohum=3)]
+            with open(klasor / "atimlar.csv", "w", newline="", encoding="utf-8") as f:
+                yazici = csv.writer(f)
+                yazici.writerow(["t", "seq", "esp_ms"])
+                for i, t in enumerate(normal + yavas + son):
+                    yazici.writerow([f"{t0 + t:.3f}", i, int(t * 1000)])
+            bolumleri_yaz(klasor, [("normal1", t0, t0 + 60), ("yavas", t0 + 60, t0 + 120), ("normal2", t0 + 120, t0 + 180)])
+            self.assertIn("KULAK KLİPSİ YAKALIYOR", nefes_raporu(klasor))
+
+
+class EkranTesti(unittest.TestCase):
+    def test_kart_gorunumu(self):
+        from kalite.ekran import kart_gorunumu
+        self.assertEqual(kart_gorunumu("sinek 2"), {"simge": "♣", "deger": "2", "kirmizi": False})
+        self.assertEqual(kart_gorunumu("kupa onlusu"), {"simge": "♥", "deger": "10", "kirmizi": True})
+        self.assertEqual(kart_gorunumu("karo kızı")["deger"], "Q")
+        self.assertEqual(kart_gorunumu("maça ası")["deger"], "A")
+        self.assertEqual(kart_gorunumu("sinek valesi")["deger"], "J")
+        self.assertEqual(kart_gorunumu("kupa papazı")["deger"], "K")
+        self.assertEqual(kart_gorunumu("joker"), {"yazi": "JOKER"})
+
+    def test_kart_ani_ekranin_cizdigi_an(self):
+        from kalite.ekran import Ekran
+        ekran = Ekran(kapi=0)
+        taban = f"http://127.0.0.1:{ekran.kapi}"
+        k = ekran.anahtar
+        kayma, gecikme = 3.7, 0.15
+        dur = threading.Event()
+
+        def al(yol):
+            return json.loads(urllib.request.urlopen(taban + yol, timeout=30).read())
+
+        def gonder(yol, veri):
+            istek = urllib.request.Request(taban + yol, json.dumps(veri).encode(), {"Content-Type": "application/json"})
+            urllib.request.urlopen(istek, timeout=10).read()
+
+        def sayfa():
+            en = None
+            for _ in range(5):
+                a = time.time() + kayma
+                t = al("/saat")["t"]
+                b = time.time() + kayma
+                if en is None or b - a < en[0]:
+                    en = (b - a, t - (a + b) / 2)
+            gonder(f"/baslat?k={k}", {"ekran": "test"})
+            son = -1
+            while not dur.is_set():
+                komut = al(f"/komut?son={son}&ekran=test&k={k}")
+                if komut["no"] > son:
+                    son = komut["no"]
+                    if komut["tur"] == "kart":
+                        time.sleep(gecikme)
+                        self.gercek = time.time()
+                        gonder(f"/goruldu?k={k}", {"ekran": "test", "no": son, "t": self.gercek + kayma + en[1],
+                                            "belirsizlik_ms": en[0] * 500})
+
+        try:
+            threading.Thread(target=sayfa, daemon=True).start()
+            self.assertTrue(ekran.baglanti_bekle(5))
+            gosterim = ekran.kart("sinek 2")
+            self.assertIsNotNone(gosterim)
+            self.assertAlmostEqual(gosterim.t, self.gercek, delta=0.06)
+            self.assertAlmostEqual(gosterim.gecikme_ms, gecikme * 1000, delta=80)
+            self.assertTrue(ekran.bagli_mi())
+        finally:
+            dur.set()
+            ekran.yazi("bitti")
+            ekran.kapat()
+
+    def test_anahtarsiz_baglanilamaz_ve_ekrani_baskasi_alinca_uyarilir(self):
+        from kalite.ekran import Ekran
+        uyarilar = []
+        ekran = Ekran(kapi=0, bildir=uyarilar.append)
+        taban = f"http://127.0.0.1:{ekran.kapi}"
+
+        def gonder(yol, veri):
+            istek = urllib.request.Request(taban + yol, json.dumps(veri).encode(), {"Content-Type": "application/json"})
+            return urllib.request.urlopen(istek, timeout=5).status
+
+        try:
+            with self.assertRaises(urllib.error.HTTPError) as hata:
+                gonder("/baslat?k=yanlis", {"ekran": "yabanci"})
+            self.assertEqual(hata.exception.code, 403)
+            self.assertFalse(ekran.baglanti_bekle(0.2))
+            gonder(f"/baslat?k={ekran.anahtar}", {"ekran": "telefon"})
+            gonder(f"/baslat?k={ekran.anahtar}", {"ekran": "bilgisayar"})
+            self.assertEqual(len(uyarilar), 1)
+            ekran.yazi("deneme")
+            eski = json.loads(urllib.request.urlopen(f"{taban}/komut?son=-1&ekran=telefon&k={ekran.anahtar}", timeout=5).read())
+            self.assertFalse(eski["etkin"])
+        finally:
+            ekran.kapat()
+
+    def test_ekran_cevap_vermezse_soru_sayilmaz(self):
+        from kalite.ekran import Ekran
+        ekran = Ekran(kapi=0)
+        try:
+            self.assertIsNone(ekran.kart("sinek 2", zaman_asimi=0.3))
+            self.assertFalse(ekran.bagli_mi())
+        finally:
+            ekran.kapat()
+
+    def test_her_tur_tamponla_baslar(self):
+        from kalite.kart_testi import ekran_sirasi
+        kartlar = KartTestiTesti.KARTLAR
+        sira = ekran_sirasi(kartlar, random.Random(1), 3, None)
+        self.assertEqual(len(sira), 18)
+        for tur in (1, 2, 3):
+            bu_tur = [(kod, tampon) for t, kod, tampon in sira if t == tur]
+            self.assertTrue(bu_tur[0][1])
+            self.assertNotIn(bu_tur[0][0], kartlar)
+            self.assertEqual(sorted(k for k, tampon in bu_tur if not tampon), sorted(kartlar))
+
+    def test_bozulan_sorular_iptal(self):
+        from kalite.kart_testi import bozulanlari_iptal_et
+        kayitlar = [{"sira": i, "iptal": 0} for i in range(0, 6)]
+        self.assertEqual(bozulanlari_iptal_et(kayitlar, "2, 5 99 x"), [2, 5])
+        self.assertEqual([k["iptal"] for k in kayitlar], [0, 0, 1, 0, 0, 1])
+
+
+class SonucTablosuTesti(unittest.TestCase):
+    def test_ayni_kayit_guncellenir(self):
+        from kalite.kart_degerlendir import ozet, tabloya_yaz
+        with tempfile.TemporaryDirectory() as gecici:
+            kok = Path(gecici)
+            klasor = kok / "2026-12-17_10-00-00"
+            klasor.mkdir()
+            KartTestiTesti().kart_testi_yaz(klasor, "karo kızı")
+            (klasor / "kart_testi.json").write_text('{"mod": "ekran", "cevap": "sessiz"}', encoding="utf-8")
+            satir = ozet(klasor, "karo kızı")
+            self.assertEqual((satir["mod"], satir["cevap"], satir["model_sira"]), ("ekran", "sessiz", 1))
+            tablo = kok / "kart_testi_sonuclari.csv"
+            tabloya_yaz(tablo, satir)
+            tabloya_yaz(tablo, satir)
+            with open(tablo, encoding="utf-8", newline="") as f:
+                self.assertEqual(len(list(csv.DictReader(f))), 1)
 
 
 if __name__ == "__main__":

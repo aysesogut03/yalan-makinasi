@@ -14,19 +14,24 @@
 #   GSR'da 3 mV, nabızda 1,5 BPM; z en fazla ±5), kartın 3 turu ortalanır ve
 #   0,33 × GSR z + 0,67 × nabız z ile birleştirilir. ŞÜPHELİ ≥ 0,43, YALAN ≥ 0,88. En yüksek
 #   skoru alan kart sistemin tahminidir; 5 kartta rastgele tahminin şansı %20'dir.
-#   Atım temizleme kuralı olcutler.py'deki ile aynıdır (backend'deki temiz_nabiz). Kullanım:
+#   Atım temizleme kuralı olcutler.py'deki ile aynıdır (backend'deki temiz_nabiz). Nabız
+#   ölçülemezse model yalnızca GSR sınırlarıyla (ŞÜPHELİ ≥ 0,62, YALAN ≥ 1,92) karar verir; bu
+#   karar nabız varken de ayrıca yazılır. --gizli verilince sonuç, kayıt klasörünün yanındaki
+#   kart_testi_sonuclari.csv'ye bir satır olarak eklenir (aynı kayıt yeniden değerlendirilirse
+#   satırı güncellenir); böylece birkaç kişinin testi yan yana karşılaştırılır. Kullanım:
 #     .venv/bin/python -m kalite.kart_degerlendir                      en son kart testi kaydı
 #     .venv/bin/python -m kalite.kart_degerlendir --gizli "kupa papazı"
 
 import argparse
 import bisect
 import csv
+import json
 import statistics as st
 import sys
 from dataclasses import dataclass
 from pathlib import Path
 
-from .olcutler import ADC_ALT_MV, temiz_araliklar
+from .olcutler import ADC_ALT_MV, gsr_olc, nabiz_olc, temiz_araliklar
 
 GSR_ONCE, GSR_SONRA = (-2.0, 0.0), (1.0, 6.0)
 NABIZ_ONCE, NABIZ_SONRA = (-6.0, 0.0), (1.0, 8.0)
@@ -37,6 +42,9 @@ Z_SINIR = 5.0
 AGIRLIK_GSR, AGIRLIK_NABIZ = 0.33, 0.67
 SUPHELI, YALAN = 0.43, 0.88
 SUPHELI_YALNIZ_GSR, YALAN_YALNIZ_GSR = 0.62, 1.92
+SONUC_TABLOSU = "kart_testi_sonuclari.csv"
+TABLO_SUTUNLARI = ["kayit", "mod", "cevap", "gizli", "sayilan_soru", "model_tahmini", "model_sira",
+                   "model_karar", "gsr_sira", "gsr_karar", "nabiz_sira", "nabiz_kalitesi", "gsr_kalitesi"]
 
 
 @dataclass
@@ -149,11 +157,87 @@ def _bicim(v: float | None, b: str) -> str:
     return "—" if v is None else format(v, b)
 
 
+def _karar(skor: float | None, sinir: tuple[float, float]) -> str:
+    if skor is None:
+        return "ölçülemedi"
+    return "YALAN" if skor >= sinir[1] else "ŞÜPHELİ" if skor >= sinir[0] else "DOĞRU"
+
+
+def _sira(sonuclar: list[KartSonucu], alan: str, kart: str) -> int | None:
+    sirali = sorted((k for k in sonuclar if getattr(k, alan) is not None), key=lambda k: -getattr(k, alan))
+    return next((i for i, k in enumerate(sirali, 1) if k.kart == kart), None)
+
+
+def _ayarlar(klasor: Path) -> dict:
+    try:
+        return json.loads((klasor / "kart_testi.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
+def kalite_ozeti(klasor: Path) -> tuple[str, str]:
+    def oku(ad):
+        with open(klasor / ad, encoding="utf-8", newline="") as f:
+            return list(csv.DictReader(f))
+
+    olcum = [(float(r["t"]), float(r["gsr_mv"])) for r in oku("olcumler.csv") if r.get("gsr_mv")]
+    atimlar = sorted(float(r["t"]) for r in oku("atimlar.csv"))
+    if not olcum:
+        return "olculemedi", "olculemedi"
+    return nabiz_olc(atimlar, olcum[0][0], olcum[-1][0]).karar, gsr_olc([g for _, g in olcum]).karar
+
+
+def ozet(klasor: Path, gizli: str) -> dict:
+    sorular = kaydi_oku(klasor)
+    sonuclar = kartlari_degerlendir(sorular)
+    ayar = _ayarlar(klasor)
+    tahmin = next((k for k in sonuclar if k.skor is not None), None)
+    gizli_sonuc = next((k for k in sonuclar if k.kart == gizli), None)
+    nabiz_k, gsr_k = kalite_ozeti(klasor)
+    return {
+        "kayit": klasor.name, "mod": ayar.get("mod", "operator"), "cevap": ayar.get("cevap", "sesli"),
+        "gizli": gizli, "sayilan_soru": len(sorular),
+        "model_tahmini": tahmin.kart if tahmin else "",
+        "model_sira": _sira(sonuclar, "skor", gizli) or "",
+        "model_karar": gizli_sonuc.karar if gizli_sonuc else "",
+        "gsr_sira": _sira(sonuclar, "gsr_z", gizli) or "",
+        "gsr_karar": _karar(gizli_sonuc.gsr_z, (SUPHELI_YALNIZ_GSR, YALAN_YALNIZ_GSR)) if gizli_sonuc else "",
+        "nabiz_sira": _sira(sonuclar, "nabiz_z", gizli) or "",
+        "nabiz_kalitesi": nabiz_k, "gsr_kalitesi": gsr_k,
+    }
+
+
+def tabloya_yaz(tablo: Path, satir: dict) -> None:
+    satirlar = []
+    if tablo.exists():
+        with open(tablo, encoding="utf-8", newline="") as f:
+            satirlar = [r for r in csv.DictReader(f) if r.get("kayit") != satir["kayit"]]
+    satirlar.append(satir)
+    satirlar.sort(key=lambda r: r["kayit"])
+    gecici = tablo.with_name(tablo.name + ".yaziliyor")
+    with open(gecici, "w", newline="", encoding="utf-8") as f:
+        yazici = csv.DictWriter(f, fieldnames=TABLO_SUTUNLARI, extrasaction="ignore", restval="")
+        yazici.writeheader()
+        yazici.writerows(satirlar)
+    gecici.replace(tablo)
+
+
 def rapor(klasor: Path, gizli: str | None = None) -> str:
     sorular = kaydi_oku(klasor)
     sonuclar = kartlari_degerlendir(sorular)
-    satirlar = [
-        f"KART TESTİ: {klasor.name}",
+    ayar = _ayarlar(klasor)
+    satirlar = [f"KART TESTİ: {klasor.name}"]
+    if ayar:
+        bilgi = (f"Test: {'ekran' if ayar.get('mod') == 'ekran' else 'operatör'} modu, "
+                 f"cevap {ayar.get('cevap', '?')}, {ayar.get('tur_sayisi', '?')} tur")
+        ekran = ayar.get("ekran") or {}
+        if ekran.get("gecikme_ms_ortanca") is not None:
+            bilgi += (f"; kart ekrana ortalama {ekran['gecikme_ms_ortanca']} ms'de geldi (en çok "
+                      f"{ekran['gecikme_ms_en_cok']}), saat hatası ≤ {ekran['belirsizlik_ms_en_cok']} ms")
+        if ekran.get("gosterilemeyen"):
+            bilgi += f"; {ekran['gosterilemeyen']} kart gösterilemedi"
+        satirlar.append(bilgi)
+    satirlar += [
         f"Sayılan soru: {len(sorular)}  (GSR ölçülebilen {sum(s.gsr is not None for s in sorular)}, "
         f"nabız ölçülebilen {sum(s.nabiz is not None for s in sorular)})",
         "",
@@ -171,23 +255,24 @@ def rapor(klasor: Path, gizli: str | None = None) -> str:
     else:
         satirlar.append("Sistemin tahmini: yok. GSR hiçbir soruda ölçülemedi (çoğunlukla değer ESP32'nin "
                         "150 mV alt sınırında kırpıldığı için); model GSR olmadan karar vermez.")
+    gsr_en = max((k for k in sonuclar if k.gsr_z is not None), key=lambda k: k.gsr_z, default=None)
+    if gsr_en:
+        satirlar.append(f"Yalnızca GSR'a göre: {gsr_en.kart} (GSR z {gsr_en.gsr_z:+.2f} → "
+                        f"{_karar(gsr_en.gsr_z, (SUPHELI_YALNIZ_GSR, YALAN_YALNIZ_GSR))}; "
+                        "ŞÜPHELİ ≥ 0,62, YALAN ≥ 1,92)")
     if gizli:
         sira = next((i for i, k in enumerate(sonuclar, 1) if k.kart == gizli), None)
         if sira is None:
             satirlar.append(f"'{gizli}' adlı kart soru listesinde yok; adını sorular.csv'deki gibi yazın.")
-        elif sonuclar[sira - 1].skor is None:
+            return "\n".join(satirlar)
+        if sonuclar[sira - 1].skor is None:
             satirlar.append("Gizlenen kartın model skoru yok.")
-            for ad, alan in (("yalnız GSR", "gsr_z"), ("yalnız nabız", "nabiz_z")):
-                sirali = sorted((k for k in sonuclar if getattr(k, alan) is not None), key=lambda k: -getattr(k, alan))
-                yer = next((i for i, k in enumerate(sirali, 1) if k.kart == gizli), None)
-                satirlar.append(f"  {ad} sıralamasında gizlenen kart: {yer if yer else '—'}. sırada")
         else:
             satirlar.append(f"Gizlenen kart {sira}. sırada ({len(sonuclar)} kart içinde). "
                             + ("TAHMİN DOĞRU." if sira == 1 else "Tahmin tutmadı."))
-            for ad, alan in (("yalnız GSR", "gsr_z"), ("yalnız nabız", "nabiz_z")):
-                sirali = sorted((k for k in sonuclar if getattr(k, alan) is not None), key=lambda k: -getattr(k, alan))
-                yer = next((i for i, k in enumerate(sirali, 1) if k.kart == gizli), None)
-                satirlar.append(f"  {ad} sıralamasında gizlenen kart: {yer if yer else '—'}. sırada")
+        for ad, alan in (("yalnız GSR", "gsr_z"), ("yalnız nabız", "nabiz_z")):
+            yer = _sira(sonuclar, alan, gizli)
+            satirlar.append(f"  {ad} sıralamasında gizlenen kart: {yer if yer else '—'}. sırada")
     return "\n".join(satirlar)
 
 
@@ -207,6 +292,10 @@ def main(argv: list[str] | None = None) -> int:
         print("Kart testi kaydı bulunamadı (sorular.csv olan bir kayıt klasörü gerekir).", file=sys.stderr)
         return 1
     print(rapor(klasor, argumanlar.gizli))
+    if argumanlar.gizli and any(s.kart == argumanlar.gizli for s in kaydi_oku(klasor)):
+        tablo = klasor.parent / SONUC_TABLOSU
+        tabloya_yaz(tablo, ozet(klasor, argumanlar.gizli))
+        print(f"\nSonuç tabloya eklendi: {tablo}")
     return 0
 
 

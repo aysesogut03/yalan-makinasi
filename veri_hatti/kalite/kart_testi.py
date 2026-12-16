@@ -4,21 +4,27 @@
 #   gösterir, her sorunun sorulduğu anı kaydeder.
 #
 # AYRINTI: Okuyucuyu arka planda başlatır (kayıt kayitlar/<tarih>/ klasörüne gider), 60 sn
-#   kalibrasyon ve ısınma sorusundan sonra 5 iskambil kartının her birini 3 turda karışık
-#   sırayla sordurur ("Seçtiğin kart maça ası mıydı?"). Operatör kartın adını söylediği an
-#   Enter'a basar; o an bilgisayar saatiyle (okuyucunun "t" sütunuyla aynı saat) kayıt
-#   klasöründeki sorular.csv'ye yazılır. Sorular arası 20 sn beklenir. Bir soru bozulduysa
-#   (öksürük, konuşma, hareket) sonraki soruda "x" yazılıp Enter'a basılır: önceki soru iptal
-#   sayılır. Isınmadan sonra 5 kartın dışında bir "tampon" kart bir kez sorulur ve
-#   puanlanmaz: ilk sorunun herkeste yarattığı dikkat tepkisi gerçek kartlara karışmasın.
-#   Kişi 5 karttan birini gizlice seçer; operatör bilmez (hazir_veri_setleri/
-#   README.md, Yöntem 1b). Kullanım (veri_hatti klasöründen):
-#     .venv/bin/python -m kalite.kart_testi --adres /dev/cu.usbserial-0001
+#   kalibrasyondan sonra 5 iskambil kartının her birini 3 turda karışık sırayla sorar. Soru
+#   anları kayıt klasöründeki sorular.csv'ye, testin ayarları kart_testi.json'a yazılır. Kişi
+#   5 karttan birini gizlice seçer; operatör bilmez (hazir_veri_setleri/README.md, Yöntem 1b).
+#   Kalibrasyonun sonunda son 30 sn'ye bakılır: GSR alt sınıra yakınsa ya da atım gelmiyorsa
+#   uyarılır. İki yol var:
+#   Ekran modu (--ekran, veri setlerindeki deneylere benzer): kartlar kişinin önündeki ekranda
+#     (bilgisayar ya da aynı Wi-Fi'deki telefon; kalite/ekran.py) 1 sn görünür, sorular arası
+#     20 sn. Her turun başında 5 kartın dışında bir "tampon" kart gösterilir ve puanlanmaz:
+#     duraklamadan sonraki ilk uyarıya herkes, yalan söylemese de, büyük tepki verir.
+#     Turlar arasında mola verilir. Soru anını ekran kendisi bildirir; kimse tuşa basmaz.
+#     Kişi varsayılan olarak içinden "hayır" der (konuşmak nabzı kendi başına oynatır).
+#   Operatör modu: operatör soruyu sesli sorar, kartın adını söylediği an Enter'a basar; bir
+#     soru bozulduysa sonraki soruda "x" + Enter ile önceki iptal edilir. Kullanım (veri_hatti'dan):
+#     .venv/bin/python -m kalite.kart_testi --adres /dev/cu.usbserial-0001 --ekran
 #     .venv/bin/python -m kalite.kart_testi --adres /dev/cu.usbserial-0001 \
 #         --kartlar "maça ası,kupa papazı,karo kızı,sinek valesi,kupa onlusu"
 
 import argparse
 import csv
+import json
+import statistics as st
 import random
 import signal
 import subprocess
@@ -26,6 +32,8 @@ import sys
 import threading
 import time
 from pathlib import Path
+
+from .olcutler import on_kontrol
 
 VARSAYILAN_KARTLAR = "maça ası,kupa papazı,karo kızı,sinek valesi,kupa onlusu"
 DESTE = [f"{renk} {deger}" for renk in ("maça", "kupa", "karo", "sinek")
@@ -35,8 +43,11 @@ DESTE = [f"{renk} {deger}" for renk in ("maça", "kupa", "karo", "sinek")
 def rastgele_tampon(kartlar: list[str], rastgele: random.Random) -> str:
     sorulan = {k.casefold() for k in kartlar}
     return rastgele.choice([k for k in DESTE if k.casefold() not in sorulan])
+
+
 TUR_SAYISI = 3
-SUTUNLAR = ["t", "sira", "tur", "secenek", "metin", "iptal"]
+SUTUNLAR = ["t", "sira", "tur", "secenek", "metin", "iptal", "gecikme_ms", "belirsizlik_ms"]
+ON_KONTROL_SN = 30
 
 
 def kartlari_oku(metin: str) -> list[str]:
@@ -46,9 +57,10 @@ def kartlari_oku(metin: str) -> list[str]:
     return kartlar
 
 
-def soru_sirasi(kartlar: list[str], rastgele: random.Random) -> list[tuple[int, str, str]]:
+def soru_sirasi(kartlar: list[str], rastgele: random.Random,
+                tur_sayisi: int = TUR_SAYISI) -> list[tuple[int, str, str]]:
     sira, onceki = [], None
-    for tur in range(1, TUR_SAYISI + 1):
+    for tur in range(1, tur_sayisi + 1):
         while True:
             karisik = rastgele.sample(kartlar, len(kartlar))
             if karisik[0] != onceki:
@@ -61,10 +73,50 @@ def soru_sirasi(kartlar: list[str], rastgele: random.Random) -> list[tuple[int, 
 def sorulari_yaz(klasor: Path, kayitlar: list[dict]) -> None:
     gecici = klasor / "sorular.csv.yaziliyor"
     with open(gecici, "w", newline="", encoding="utf-8") as f:
-        yazici = csv.DictWriter(f, fieldnames=SUTUNLAR)
+        yazici = csv.DictWriter(f, fieldnames=SUTUNLAR, restval="")
         yazici.writeheader()
         yazici.writerows(kayitlar)
     gecici.replace(klasor / "sorular.csv")
+
+
+def ayarlari_yaz(klasor: Path, ayarlar: dict) -> None:
+    gecici = klasor / "kart_testi.json.yaziliyor"
+    gecici.write_text(json.dumps(ayarlar, ensure_ascii=False, indent=2), encoding="utf-8")
+    gecici.replace(klasor / "kart_testi.json")
+
+
+def son_saniyeler(klasor: Path, sure_sn: float) -> tuple[list[float], int, float]:
+    def oku(ad, alan):
+        try:
+            with open(klasor / ad, encoding="utf-8", newline="") as f:
+                return [(float(r["t"]), r.get(alan)) for r in csv.DictReader(f) if r.get("t")]
+        except (OSError, ValueError):
+            return []
+
+    olcum = oku("olcumler.csv", "gsr_mv")
+    if not olcum:
+        return [], 0, sure_sn
+    son = olcum[-1][0]
+    sure_sn = min(sure_sn, son - olcum[0][0])
+    gsr = [float(g) for t, g in olcum if t >= son - sure_sn and g not in (None, "")]
+    atim = sum(1 for t, _ in oku("atimlar.csv", "t") if t >= son - sure_sn)
+    return gsr, atim, sure_sn
+
+
+def sensorleri_kontrol_et(klasor: Path) -> dict:
+    gsr, atim, sure = son_saniyeler(klasor, ON_KONTROL_SN)
+    sorunlar = on_kontrol(gsr, atim, sure)
+    sonuc = {"gsr_ortanca_mv": round(st.median(gsr)) if gsr else None, "atim_sayisi": atim,
+             "sure_sn": round(sure, 1), "sorunlar": sorunlar}
+    if not sorunlar:
+        print(f"  Sensör kontrolü: GSR {sonuc['gsr_ortanca_mv']} mV, son {sure:.0f} sn'de {atim} atım. Sorun yok.")
+        return sonuc
+    print("\n  SENSÖR UYARISI:")
+    for sorun in sorunlar:
+        print(f"   - {sorun}")
+    if input("  Yine de devam edilsin mi? (e = devam, başka tuş = testi bitir): ").strip().lower() != "e":
+        raise RuntimeError("sensör sorunu yüzünden test durduruldu")
+    return sonuc
 
 
 def okuyucuyu_baslat(adres: str, kayit_klasoru: str) -> tuple[subprocess.Popen, Path]:
@@ -101,31 +153,38 @@ def okuyucu_calisiyor_mu(surec: subprocess.Popen) -> None:
         raise RuntimeError("okuyucu kapandı: kart çıkmış ya da bağlantı kopmuş olabilir")
 
 
+def bekle(saniye: float, yazi: str, surec: subprocess.Popen | None = None) -> None:
+    geri_say(saniye, yazi)
+    if surec is not None:
+        okuyucu_calisiyor_mu(surec)
+
+
 def testi_yurut(klasor: Path, surec: subprocess.Popen, kartlar: list[str], tampon: str, kalibrasyon_sn: float,
-                aralik_sn: float, rastgele: random.Random) -> list[dict]:
-    sira = soru_sirasi(kartlar, rastgele)
+                aralik_sn: float, rastgele: random.Random, tur_sayisi: int = TUR_SAYISI,
+                ayarlar: dict | None = None) -> list[dict]:
+    sira = soru_sirasi(kartlar, rastgele, tur_sayisi)
     kayitlar: list[dict] = []
     print(f"\nKayıt klasörü: {klasor}")
     print("Kartlar: " + ", ".join(kartlar))
     print("Kişi bu kartlardan birini gizlice seçti mi? Operatör hangisi olduğunu bilmemeli.")
     print("Kişi kıpırdamadan otursun, konuşmasın. Her soruya yalnızca 'Hayır' desin.\n")
     input("Hazır olunca kalibrasyonu başlatmak için Enter'a basın…")
-    geri_say(kalibrasyon_sn, "Kalibrasyon (kimse konuşmasın)")
-    okuyucu_calisiyor_mu(surec)
+    bekle(kalibrasyon_sn, "Kalibrasyon (kimse konuşmasın)", surec)
+    if ayarlar is not None:
+        ayarlar["on_kontrol"] = sensorleri_kontrol_et(klasor)
+        ayarlari_yaz(klasor, ayarlar)
     input("\nIsınma: 'Hazır mısın?' diye sorun, sorarken Enter'a basın…")
     kayitlar.append({"t": f"{time.time():.3f}", "sira": 0, "tur": 0, "secenek": "isinma",
                      "metin": "Hazır mısın?", "iptal": 1})
     sorulari_yaz(klasor, kayitlar)
-    geri_say(aralik_sn, "Sonraki soruya kadar bekleyin")
-    okuyucu_calisiyor_mu(surec)
+    bekle(aralik_sn, "Sonraki soruya kadar bekleyin", surec)
     input(f"\n[Tampon soru, puanlanmaz]  Seçtiğin kart: {tampon.replace('i', 'İ').upper()}\n"
           "  Soruyu sor (\"Seçtiğin kart … mıydı?\"), kartın adını söylerken Enter: ")
     kayitlar.append({"t": f"{time.time():.3f}", "sira": 0, "tur": 0, "secenek": "tampon",
                      "metin": f"Seçtiğin kart: {tampon}", "iptal": 1})
     sorulari_yaz(klasor, kayitlar)
     for i, (tur, kod, metin) in enumerate(sira, start=1):
-        geri_say(aralik_sn, "Sonraki soruya kadar bekleyin")
-        okuyucu_calisiyor_mu(surec)
+        bekle(aralik_sn, "Sonraki soruya kadar bekleyin", surec)
         while True:
             cevap = input(f"\n[{i}/{len(sira)}  Tur {tur}]  {metin}\n"
                           "  Soruyu sor (\"Seçtiğin kart … mıydı?\"), kartın adını söylerken Enter"
@@ -147,6 +206,108 @@ def testi_yurut(klasor: Path, surec: subprocess.Popen, kartlar: list[str], tampo
     return kayitlar
 
 
+YONERGE = {
+    "sessiz": "Her kartta içinden \"hayır\" de. Sesli bir şey söyleme, tuşa basma.",
+    "sesli": "Her kartta sesli ve sakin bir şekilde \"hayır\" de.",
+}
+
+
+def ekran_sirasi(kartlar: list[str], rastgele: random.Random, tur_sayisi: int,
+                 tampon: str | None) -> list[tuple[int, str, bool]]:
+    sira = []
+    for tur, kod, _ in soru_sirasi(kartlar, rastgele, tur_sayisi):
+        if not sira or sira[-1][0] != tur:
+            sira.append((tur, tampon or rastgele_tampon(kartlar, rastgele), True))
+        sira.append((tur, kod, False))
+    return sira
+
+
+def bozulanlari_iptal_et(kayitlar: list[dict], metin: str) -> list[int]:
+    numaralar = {int(n) for n in metin.replace(",", " ").split() if n.isdigit()}
+    for k in kayitlar:
+        if k["sira"] in numaralar:
+            k["iptal"] = 1
+    return sorted(n for n in numaralar if any(k["sira"] == n for k in kayitlar))
+
+
+def ekran_testi_yurut(klasor: Path, surec: subprocess.Popen, ekran, kartlar: list[str], tampon: str | None,
+                      kalibrasyon_sn: float, aralik_sn: float, mola_sn: float, kart_sn: float, cevap: str,
+                      rastgele: random.Random, tur_sayisi: int, ayarlar: dict) -> list[dict]:
+    sira = ekran_sirasi(kartlar, rastgele, tur_sayisi, tampon)
+    sayilan = sum(1 for *_, t in sira if not t)
+    kayitlar: list[dict] = []
+    print(f"\nKayıt klasörü: {klasor}")
+    print("Kartlar: " + ", ".join(kartlar))
+    print("\nKişinin önündeki ekranda şu adresi açın ve Başla'ya dokunun:")
+    print(f"  bu bilgisayarda:          {ekran.adresler()[0]}")
+    print(f"  aynı Wi-Fi'deki telefonda: {ekran.adresler()[1]}")
+    print("  (Mac 'gelen bağlantılara izin ver' diye sorarsa izin verin.)")
+    ekran.yazi("Bağlandı", "Operatör testi başlatınca yönerge gelecek.")
+    print("\nEkranın bağlanması bekleniyor…", end="", flush=True)
+    ekran.baglanti_bekle()
+    print(" bağlandı.")
+    ekran.yazi("Elindeki 5 karttan birini seç. Kimseye gösterme, söyleme.",
+               "Sonra kartlar ekranda birer birer görünecek. " + YONERGE[cevap]
+               + " Rahat otur, kıpırdama, ekrana bak.")
+    print("\nKişi yönergeyi okusun ve 5 karttan birini gizlice seçsin. Operatör kartı bilmemeli.")
+    input("Kişi hazır olunca kalibrasyonu başlatmak için Enter'a basın…")
+    ekran.arti("Sakin otur, ekrana bak. Birazdan başlıyor.")
+    bekle(kalibrasyon_sn, "Kalibrasyon", surec)
+    ayarlar["on_kontrol"] = sensorleri_kontrol_et(klasor)
+    ayarlari_yaz(klasor, ayarlar)
+    ekran.arti()
+    print(f"\nTest başladı: {tur_sayisi} tur, her turda 1 tampon + {len(kartlar)} kart; "
+          f"kartlar {kart_sn:g} sn görünür, aralar {aralik_sn:g} sn.")
+    print("Kişi öksürür, konuşur ya da kıpırdarsa o sorunun numarasını not alın; sonunda sorulacak.\n")
+    i, onceki_tur, sonraki = 0, 1, time.monotonic() + 3
+    for tur, kod, tampon_mu in sira:
+        if tur != onceki_tur:
+            bekle(max(0.0, sonraki - time.monotonic()), "Son kartın tepkisi bekleniyor", surec)
+            ekran.yazi("Kısa mola", "Rahatla, ama elektrotlara ve klipse dokunma. Birazdan devam ediyor.")
+            bekle(mola_sn, f"Mola (tur {onceki_tur} bitti)", surec)
+            ekran.arti()
+            onceki_tur, sonraki = tur, time.monotonic() + 10
+        bekle(max(0.0, sonraki - time.monotonic()), "Sonraki karta kadar", surec)
+        if not ekran.bagli_mi():
+            print("\n  EKRAN BAĞLANTISI KOPTU: sayfayı yenileyip Başla'ya dokunun. Bekleniyor…")
+            ekran.baglanti_bekle()
+            ekran.arti()
+            bekle(10, "Bağlantı geldi, sakinleşme", surec)
+        gonderim, sonraki = time.time(), time.monotonic() + aralik_sn
+        gosterim = ekran.kart(kod, sure_ms=int(kart_sn * 1000))
+        sira_no = 0 if tampon_mu else (i := i + 1)
+        etiket = "tampon, puanlanmaz" if tampon_mu else f"{i}/{sayilan}"
+        satir = {"t": f"{(gosterim.t if gosterim else gonderim):.3f}", "sira": sira_no, "tur": tur,
+                 "secenek": "tampon" if tampon_mu else kod, "metin": f"Ekranda: {kod}",
+                 "iptal": 1 if tampon_mu or gosterim is None else 0}
+        if gosterim:
+            satir["gecikme_ms"] = f"{gosterim.gecikme_ms:.0f}"
+            satir["belirsizlik_ms"] = f"{gosterim.belirsizlik_ms:.0f}"
+            print(f"  [Tur {tur}  {etiket}]  {kod}  (ekrana geliş {gosterim.gecikme_ms:.0f} ms, "
+                  f"saat hatası ≤ {gosterim.belirsizlik_ms:.0f} ms)")
+        else:
+            print(f"  [Tur {tur}  {etiket}]  {kod}  UYARI: ekran kartı gösterdiğini bildirmedi; soru sayılmayacak")
+        kayitlar.append(satir)
+        sorulari_yaz(klasor, kayitlar)
+    bekle(max(0.0, sonraki - time.monotonic()), "Son kartın tepkisi bekleniyor", surec)
+    ekran.yazi("Test bitti. Teşekkürler!", "Elektrotları ve klipsi çıkarabilirsin.")
+    bozuk = input("\nBozulan soru varsa numaralarını yazın (ör. 4 9), yoksa yalnızca Enter: ")
+    iptaller = bozulanlari_iptal_et(kayitlar, bozuk)
+    if iptaller:
+        print("  İptal edildi: " + ", ".join(map(str, iptaller)))
+    sorulari_yaz(klasor, kayitlar)
+    gecikmeler = [float(k["gecikme_ms"]) for k in kayitlar if k.get("gecikme_ms")]
+    belirsizlikler = [float(k["belirsizlik_ms"]) for k in kayitlar if k.get("belirsizlik_ms")]
+    ayarlar["ekran"] = {
+        "gosterilemeyen": sum(1 for k in kayitlar if not k.get("gecikme_ms")),
+        "gecikme_ms_ortanca": round(st.median(gecikmeler)) if gecikmeler else None,
+        "gecikme_ms_en_cok": round(max(gecikmeler)) if gecikmeler else None,
+        "belirsizlik_ms_en_cok": round(max(belirsizlikler)) if belirsizlikler else None,
+    }
+    ayarlari_yaz(klasor, ayarlar)
+    return kayitlar
+
+
 def main(argv: list[str] | None = None) -> int:
     komut_satiri = argparse.ArgumentParser(prog="python -m kalite.kart_testi",
                                            description="Arayüz olmadan kart testi (5 iskambil kartı, 3 tur).")
@@ -154,34 +315,75 @@ def main(argv: list[str] | None = None) -> int:
     komut_satiri.add_argument("--kartlar", default=VARSAYILAN_KARTLAR,
                               help=f"virgülle ayrılmış 5 kart adı (varsayılan: {VARSAYILAN_KARTLAR})")
     komut_satiri.add_argument("--tampon", default=None,
-                              help="ısınmadan sonra bir kez sorulan, puanlanmayan kart (varsayılan: desteden "
-                                   "5 kartın dışında rastgele biri)")
+                              help="puanlanmayan tampon kart (varsayılan: desteden 5 kartın dışında rastgele; "
+                                   "ekran modunda her tur yeniden seçilir)")
+    komut_satiri.add_argument("--ekran", action="store_true",
+                              help="kartları kişinin önündeki ekranda göster (bilgisayar ya da telefon tarayıcısı)")
+    komut_satiri.add_argument("--cevap", choices=["sessiz", "sesli"], default=None,
+                              help="kişi 'hayır'ı içinden mi sesli mi desin (varsayılan: ekran modunda sessiz, "
+                                   "operatör modunda sesli)")
+    komut_satiri.add_argument("--tur", type=int, default=TUR_SAYISI, help=f"tur sayısı (varsayılan: {TUR_SAYISI})")
     komut_satiri.add_argument("--kayit-klasoru", default="kayitlar", help="kaydın yazılacağı klasör (varsayılan: kayitlar)")
     komut_satiri.add_argument("--kalibrasyon", type=float, default=60, help="kalibrasyon süresi, sn (varsayılan: 60)")
     komut_satiri.add_argument("--aralik", type=float, default=20, help="sorular arası süre, sn (varsayılan: 20)")
+    komut_satiri.add_argument("--mola", type=float, default=60, help="ekran modunda turlar arası mola, sn (varsayılan: 60)")
+    komut_satiri.add_argument("--kart-suresi", type=float, default=1.0,
+                              help="ekran modunda kartın ekranda kalma süresi, sn (varsayılan: 1)")
+    komut_satiri.add_argument("--kapi", type=int, default=None, help="ekran sunucusunun kapısı (varsayılan: 8770)")
     komut_satiri.add_argument("--tohum", type=int, default=None, help="soru sırası için rastgele tohum")
     argumanlar = komut_satiri.parse_args(argv)
+    cevap = argumanlar.cevap or ("sessiz" if argumanlar.ekran else "sesli")
 
+    ekran = None
     try:
         kartlar = kartlari_oku(argumanlar.kartlar)
+        if not 1 <= argumanlar.tur <= 8:
+            raise ValueError("tur sayısı 1–8 olmalı")
         rastgele = random.Random(argumanlar.tohum)
-        tampon = argumanlar.tampon.strip() if argumanlar.tampon else rastgele_tampon(kartlar, rastgele)
-        if tampon.casefold() in {k.casefold() for k in kartlar}:
+        tampon = argumanlar.tampon.strip() if argumanlar.tampon else None
+        if tampon and tampon.casefold() in {k.casefold() for k in kartlar}:
             raise ValueError("tampon kart, sorulan 5 kartın dışında olmalı")
+        if argumanlar.ekran:
+            from .ekran import VARSAYILAN_KAPI, Ekran
+            try:
+                ekran = Ekran(argumanlar.kapi or VARSAYILAN_KAPI)
+            except OSError as hata:
+                raise RuntimeError(f"ekran sunucusu açılamadı ({hata}); başka bir --kapi deneyin") from hata
+        elif tampon is None:
+            tampon = rastgele_tampon(kartlar, rastgele)
         surec, klasor = okuyucuyu_baslat(argumanlar.adres, argumanlar.kayit_klasoru)
     except (ValueError, RuntimeError) as hata:
         print(f"HATA: {hata}", file=sys.stderr)
+        if ekran:
+            ekran.kapat()
         return 1
+    ayarlar = {"mod": "ekran" if ekran else "operator", "cevap": cevap, "kartlar": kartlar,
+               "tur_sayisi": argumanlar.tur, "kalibrasyon_sn": argumanlar.kalibrasyon,
+               "aralik_sn": argumanlar.aralik, "tohum": argumanlar.tohum}
+    if ekran:
+        ayarlar.update({"mola_sn": argumanlar.mola, "kart_suresi_sn": argumanlar.kart_suresi})
+    ayarlari_yaz(klasor, ayarlar)
     try:
-        kayitlar = testi_yurut(klasor, surec, kartlar, tampon, argumanlar.kalibrasyon,
-                               argumanlar.aralik, rastgele)
+        if ekran:
+            kayitlar = ekran_testi_yurut(klasor, surec, ekran, kartlar, tampon, argumanlar.kalibrasyon,
+                                         argumanlar.aralik, argumanlar.mola, argumanlar.kart_suresi, cevap,
+                                         rastgele, argumanlar.tur, ayarlar)
+        else:
+            kayitlar = testi_yurut(klasor, surec, kartlar, tampon, argumanlar.kalibrasyon,
+                                   argumanlar.aralik, rastgele, argumanlar.tur, ayarlar)
         sayilan = sum(1 for k in kayitlar if k["sira"] and not k["iptal"])
         print(f"\nTest bitti: {sayilan} soru sayıldı. Sorular: {klasor / 'sorular.csv'}")
+        print("Kişiye seçtiği kartı sorun, sonra: .venv/bin/python -m kalite.kart_degerlendir --gizli \"kart adı\"")
         return 0
     except (RuntimeError, KeyboardInterrupt, EOFError) as hata:
         print(f"\nTest yarıda kaldı ({hata or 'durduruldu'}). Sorulan sorular kaydedildi: {klasor / 'sorular.csv'}")
+        if ekran:
+            ekran.yazi("Test durduruldu.", "")
         return 1
     finally:
+        if ekran:
+            time.sleep(0.5)
+            ekran.kapat()
         if surec.poll() is None:
             surec.send_signal(signal.SIGINT)
             try:

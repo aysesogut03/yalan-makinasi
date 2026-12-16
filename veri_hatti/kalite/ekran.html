@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<!--
+  KALİTE: Kart testi ekranı (kalite/ekran.py bu sayfayı verir).
+  Kişinin önündeki bilgisayar ya da telefon tarayıcısında açılır. Sunucudan gelen komuta göre
+  yazı, "+" işareti ya da iskambil kartı gösterir. Kartı çizdiği anı sunucu saatine çevirip geri
+  bildirir; böylece bağlantı gecikmesi soru anını kaydırmaz. Dış kütüphane kullanmaz.
+-->
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Kart testi ekranı</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #000; color: #ddd; overflow: hidden;
+    font-family: -apple-system, "Segoe UI", Roboto, sans-serif; -webkit-user-select: none; user-select: none; }
+  #sahne { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center;
+    justify-content: center; text-align: center; padding: 6vmin; box-sizing: border-box; }
+  .baslik { font-size: clamp(22px, 6vmin, 56px); line-height: 1.3; max-width: 30ch; }
+  .alt { font-size: clamp(15px, 3.4vmin, 28px); color: #999; margin-top: 3vmin; max-width: 40ch; line-height: 1.4; }
+  .arti { font-size: 14vmin; color: #777; font-weight: 300; }
+  .kart { width: min(56vmin, 70vw); aspect-ratio: 5 / 7; background: #fff; border-radius: 4vmin;
+    position: relative; color: #111; box-shadow: 0 0 0 1px #333; }
+  .kart.kirmizi { color: #c8102e; }
+  .kart .orta { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center;
+    justify-content: center; }
+  .kart .deger { font-size: min(22vmin, 28vw); font-weight: 700; line-height: 1; }
+  .kart .simge { font-size: min(20vmin, 25vw); line-height: 1; }
+  .kart .kose { position: absolute; font-size: min(6vmin, 8vw); font-weight: 700; line-height: 1; text-align: center; }
+  .kart .ust { top: 3vmin; left: 3vmin; }
+  .kart .alt-kose { bottom: 3vmin; right: 3vmin; transform: rotate(180deg); }
+  .kart-yazi { font-size: min(10vmin, 12vw); font-weight: 700; color: #fff; }
+  button { font-size: clamp(18px, 4.5vmin, 36px); padding: 2.2vmin 7vmin; border-radius: 2vmin; border: 0;
+    background: #2a6df4; color: #fff; margin-top: 5vmin; }
+  #durum { position: fixed; right: 2vmin; bottom: 2vmin; font-size: 13px; color: #c33; }
+</style>
+</head>
+<body>
+<div id="sahne">
+  <div class="baslik">Kart testi ekranı</div>
+  <div class="alt">Telefonda: ekran kilidini (otomatik kilit) kapatın, "Rahatsız Etme"yi açın,
+    telefonu yatay ya da dik sabit bir yere koyun. Sonra Başla'ya dokunun.</div>
+  <button id="basla">Başla</button>
+</div>
+<div id="durum"></div>
+<script>
+"use strict";
+const sahne = document.getElementById("sahne");
+const durum = document.getElementById("durum");
+const kimlik = Math.random().toString(36).slice(2) + Date.now().toString(36);
+const anahtar = new URLSearchParams(location.search).get("k") || "";
+const BAYAT_SN = 2;          // bundan eski kart komutu gösterilmez (sayfa arka planda kaldıysa)
+let saatFarki = null;        // sunucu saati (ms) - performance.now()
+let belirsizlik = null;      // ms, en hızlı gidiş-dönüşün yarısı
+let sonNo = -1;
+let gizleZamanlayici = null;
+
+function ciz(html) { sahne.innerHTML = html; }
+function kacis(s) { return String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])); }
+function arti(alt) { ciz(`<div class="arti">+</div>` + (alt ? `<div class="alt">${kacis(alt)}</div>` : "")); }
+
+async function esitle(kez = 8) {
+  let enIyi = null;
+  for (let i = 0; i < kez; i++) {
+    const once = performance.now();
+    const cevap = await fetch("/saat?r=" + Math.random(), { cache: "no-store" });
+    const veri = await cevap.json();
+    const sonra = performance.now();
+    const gidisDonus = sonra - once;
+    if (!enIyi || gidisDonus < enIyi.gd) enIyi = { gd: gidisDonus, fark: veri.t * 1000 - (once + sonra) / 2 };
+  }
+  // Bağlantı o an kötüyse önceki (daha kesin) eşitleme korunur.
+  if (belirsizlik === null || enIyi.gd / 2 <= belirsizlik * 1.5 + 5) {
+    saatFarki = enIyi.fark;
+    belirsizlik = enIyi.gd / 2;
+  }
+}
+
+function kartGoster(komut) {
+  if ((performance.now() + saatFarki) / 1000 - komut.t > BAYAT_SN) { arti(""); return; }
+  const k = komut.kart || {};
+  if (k.yazi) {
+    ciz(`<div class="kart-yazi">${kacis(k.yazi)}</div>`);
+  } else {
+    const ic = `<div class="kose ust">${kacis(k.deger)}<br>${kacis(k.simge)}</div>`
+      + `<div class="orta"><div class="deger">${kacis(k.deger)}</div><div class="simge">${kacis(k.simge)}</div></div>`
+      + `<div class="kose alt-kose">${kacis(k.deger)}<br>${kacis(k.simge)}</div>`;
+    ciz(`<div class="kart${k.kirmizi ? " kirmizi" : ""}">${ic}</div>`);
+  }
+  // Bu karede çizilen kart, karenin başladığı anda ekrana çıkar (±1 kare, ~17 ms).
+  requestAnimationFrame(an => {
+    const t = (an + saatFarki) / 1000;
+    fetch("/goruldu?k=" + encodeURIComponent(anahtar), { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ekran: kimlik, no: komut.no, t: t, belirsizlik_ms: belirsizlik }) }).catch(() => {});
+    clearTimeout(gizleZamanlayici);
+    gizleZamanlayici = setTimeout(() => arti(""), komut.sure_ms || 1000);
+  });
+}
+
+function uygula(komut) {
+  clearTimeout(gizleZamanlayici);
+  if (komut.tur === "kart") kartGoster(komut);
+  else if (komut.tur === "arti") arti(komut.alt);
+  else ciz(`<div class="baslik">${kacis(komut.baslik)}</div>` + (komut.alt ? `<div class="alt">${kacis(komut.alt)}</div>` : ""));
+}
+
+async function dinle() {
+  while (true) {
+    try {
+      const cevap = await fetch(`/komut?son=${sonNo}&ekran=${kimlik}&k=${encodeURIComponent(anahtar)}`, { cache: "no-store" });
+      if (cevap.status === 403) {
+        ciz(`<div class="baslik">Adres eksik</div><div class="alt">Terminaldeki adresi sonundaki ?k=… ile birlikte aynen açın.</div>`);
+        return;
+      }
+      const komut = await cevap.json();
+      durum.textContent = "";
+      if (komut.etkin === false) {
+        ciz(`<div class="baslik">Bu ekran devre dışı</div><div class="alt">Başka bir cihazda Başla'ya basıldı. Bu ekranı kullanmak için sayfayı yenileyip Başla'ya dokunun.</div>`);
+        return;
+      }
+      if (komut.no > sonNo) { sonNo = komut.no; uygula(komut); }
+    } catch (e) {
+      durum.textContent = "bağlantı yok, yeniden deneniyor…";
+      await new Promise(r => setTimeout(r, 1000));
+    }
+  }
+}
+
+async function uyanikTut() {
+  try { if (navigator.wakeLock) await navigator.wakeLock.request("screen"); } catch (e) {}
+}
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") uyanikTut(); });
+
+document.getElementById("basla").addEventListener("click", async () => {
+  try { await document.documentElement.requestFullscreen?.(); } catch (e) {}
+  uyanikTut();
+  ciz(`<div class="baslik">Bağlanıyor…</div>`);
+  try {
+    await esitle();
+    const cevap = await fetch("/baslat?k=" + encodeURIComponent(anahtar), { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ekran: kimlik }) });
+    if (cevap.status === 403) throw new Error("anahtar");
+  } catch (e) {
+    ciz(`<div class="baslik">Sunucuya bağlanılamadı</div><div class="alt">Bilgisayarda test açık mı, aynı Wi-Fi'de misiniz, adres terminaldekiyle aynı mı (?k=… dahil)? Sayfayı yenileyin.</div>`);
+    return;
+  }
+  setInterval(() => esitle(5).catch(() => {}), 20000);
+  dinle();
+});
+</script>
+</body>
+</html>

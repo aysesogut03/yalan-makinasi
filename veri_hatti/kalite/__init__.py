@@ -12,7 +12,9 @@
 #     olcutler.py          ölçümler ve kararlar (dosya okumaz, yalnızca sayılarla çalışır)
 #     __main__.py          kayıt klasörünü okur, olcutler.py'yi çağırır, raporu yazar
 #     kart_testi.py        arayüz olmadan kart testi: kaydı açar, soru anlarını sorular.csv'ye yazar
+#     ekran.py, ekran.html kartları kişinin önündeki ekranda (bilgisayar ya da telefon) gösterir
 #     kart_degerlendir.py  kart testini modelin kurallarıyla değerlendirir: gizlenen kart ayrılıyor mu
+#     nefes_testi.py       yavaş nefes testi: kulak klipsi nabızdaki hızlı değişimi yakalıyor mu
 #   Kullanım (veri_hatti klasöründen):
 #     .venv/bin/python -m kalite                         en son kayıt
 #     .venv/bin/python -m kalite kayitlar/2026-12-16_14-03-10

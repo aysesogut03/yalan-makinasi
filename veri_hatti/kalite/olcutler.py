@@ -10,6 +10,10 @@
 #   değer ölçüm gürültüsünü verir. GSR'ın ESP32'nin güvenilir aralığı (11 dB ayarında 150–
 #   2450 mV; 150 mV'un altı ~142 mV'ta takılır) dışında kaldığı oran da ölçülür: Grove'da terleme
 #   değeri düşürdüğü için alt sınıra dayanan kayıtta tepkiler kırpılır.
+#   Testten önce hızlı kontrol (on_kontrol): son saniyelerde GSR ve atım geliyor mu, GSR alt
+#   sınıra yakın mı? Nefes testi (nefes_farki): 5 sn al / 5 sn ver nefeste sağlıklı kalp her
+#   nefeste hızlanıp yavaşlar (genç yetişkinde en az ~13 BPM, yaşla azalır). Sensör bu
+#   salınımı göremiyorsa atım zamanlarını yumuşatıyordur.
 
 import math
 import statistics as st
@@ -37,6 +41,12 @@ EN_AZ_OLCUM_HIZI = 45
 EN_COK_BOSLUK_ORANI = 0.02
 EN_COK_ELEKTROTSUZ_ORAN = 0.5
 EN_COK_ATIMSIZ_ORAN = 0.3
+
+ON_GSR_DUSUK_MV = 300
+ON_EN_AZ_ATIM_HZ = 0.6
+NEFES_PERIYOT_SN = 10.0
+NEFES_IYI_BPM, NEFES_ZAYIF_BPM = 10.0, 5.0
+NEFES_EN_AZ_FARK_BPM = 3.0
 
 
 @dataclass(frozen=True)
@@ -217,3 +227,51 @@ def genel_karar(nabiz: Nabiz, gsr: Gsr, akis: Akis) -> str:
     if nabiz.karar in kullanilir:
         return "KISMEN: yalnızca nabız kullanılabilir (GSR sorunlu)"
     return "UYGUN DEĞİL: nabız da GSR de kullanılamaz"
+
+
+def on_kontrol(gsr: list[float], atim_sayisi: int, sure_sn: float) -> list[str]:
+    if not gsr:
+        return ["ölçüm gelmiyor: kart bekleme ekranında olabilir (kulak klipsi takılı mı?) ya da bağlantı yok"]
+    sorunlar = []
+    orta = st.median(gsr)
+    if orta > ELEKTROT_YOK_MV:
+        sorunlar.append(f"GSR {orta:.0f} mV: elektrotlar parmakta değil")
+    elif orta < ON_GSR_DUSUK_MV:
+        sorunlar.append(f"GSR {orta:.0f} mV, alt sınıra ({ADC_ALT_MV} mV) çok yakın: terleme tepkileri kırpılır. "
+                        "GSR modülünün ayar vidasıyla parmak takılıyken değeri 600–1500 mV'a getirin")
+    if sure_sn > 0 and atim_sayisi / sure_sn < ON_EN_AZ_ATIM_HZ:
+        sorunlar.append(f"son {sure_sn:.0f} sn'de yalnızca {atim_sayisi} atım geldi: kulak klipsinin yerini düzeltin")
+    return sorunlar
+
+
+def nefes_farki(atimlar: list[float], bolumler: list[tuple[float, float]],
+                periyot_sn: float = NEFES_PERIYOT_SN) -> tuple[float | None, int]:
+    nabiz = [(atimlar[i + 1], 60.0 / d) for i, d in temiz_araliklar(atimlar)]
+    farklar = []
+    for bas, son in bolumler:
+        t = bas
+        while t + periyot_sn <= son + 1e-9:
+            dongu = [b for z, b in nabiz if t <= z < t + periyot_sn]
+            if len(dongu) >= 4:
+                farklar.append(max(dongu) - min(dongu))
+            t += periyot_sn
+    return (st.median(farklar) if farklar else None), len(farklar)
+
+
+def nefes_karari(yavas_bpm: float | None, normal_bpm: float | None) -> tuple[str, str]:
+    if yavas_bpm is None:
+        return "olculemedi", "yavaş nefes bölümünde yeterli temiz atım yok"
+    yavas_bpm = round(yavas_bpm, 1)
+    ek = f" (normal nefeste {normal_bpm:.1f} BPM)" if normal_bpm is not None else ""
+    if normal_bpm is not None and yavas_bpm >= NEFES_ZAYIF_BPM and yavas_bpm - normal_bpm < NEFES_EN_AZ_FARK_BPM:
+        return "zayif", (f"nabız yavaş nefeste {yavas_bpm:.1f} BPM oynuyor ama normal nefeste de {normal_bpm:.1f}: "
+                         "oynama nefesle ilgili görünmüyor, atım zamanları gürültülü ya da kişi yönergeye uymadı. "
+                         "Bir kez tekrarlayın")
+    if yavas_bpm >= NEFES_IYI_BPM:
+        return "uygun", (f"nefesle nabız {yavas_bpm:.1f} BPM salınıyor{ek}: klips atımdan atıma değişimi yakalıyor; "
+                         "kart testinde düşük oynama sensörden değil kişiden geliyor")
+    if yavas_bpm >= NEFES_ZAYIF_BPM:
+        return "zayif", (f"nefesle nabız yalnızca {yavas_bpm:.1f} BPM salınıyor{ek}: beklenenin (≥ ~13) altında; "
+                         "klips değişimi kısmen yumuşatıyor olabilir ya da kişi yönergeye tam uymadı. Bir kez tekrarlayın")
+    return "guvenilmez", (f"nefesle nabız yalnızca {yavas_bpm:.1f} BPM salınıyor{ek}: klips atım zamanlarını yumuşatıyor; "
+                          "nabız düşüşü bu sensörle güvenilir ölçülemez (MAX30102 ya da EKG düşünülmeli)")
