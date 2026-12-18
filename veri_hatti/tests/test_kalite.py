@@ -9,7 +9,8 @@
 #   elektrotun takılı olmaması ve kaydın yalnızca bir bölümünün değerlendirilmesi. Son test,
 #   okuyucunun yazdığı biçimde dosyalar oluşturup raporu baştan sona çalıştırır. Ayrıca: testten
 #   önceki sensör kontrolü, nefes testi (nefesle salınan ve yumuşatılmış nabız), kart ekranının
-#   sunucusu (saati 3,7 sn kaymış, geç cevap veren uydurma bir ekranla) ve sonuç tablosu.
+#   sunucusu (saati 3,7 sn kaymış, geç cevap veren uydurma bir ekranla), sonuç tablosu ve GSR
+#   tepki testi (derin nefeste düşen, düz kalan, alt sınıra dayanan ve elektrotsuz GSR).
 
 import csv
 import json
@@ -24,8 +25,9 @@ import urllib.request
 from pathlib import Path
 
 from kalite.__main__ import rapor
-from kalite.olcutler import (akis_olc, ardisik_fark_sapmasi_ms, genel_karar, gsr_olc, nabiz_olc, nefes_farki,
-                             nefes_karari, on_kontrol, temiz_araliklar)
+from kalite.olcutler import (akis_olc, ardisik_fark_sapmasi_ms, genel_karar, gsr_olc, gsr_tepki_karari, gsr_tepkisi,
+                             kendiliginden_tepki_sayisi, nabiz_olc, nefes_farki, nefes_karari, on_kontrol,
+                             temiz_araliklar)
 
 
 def atimlar_uret(sure_sn: float, aralik_sn: float, oynama_ms: float, tohum: int = 1) -> list[float]:
@@ -409,6 +411,25 @@ class EkranTesti(unittest.TestCase):
             self.assertNotIn(bu_tur[0][0], kartlar)
             self.assertEqual(sorted(k for k, tampon in bu_tur if not tampon), sorted(kartlar))
 
+    def test_tampon_yazilisi_farkli_ayni_kart_olamaz(self):
+        from kalite.kart_testi import ayni_kart_var_mi, rastgele_tampon
+        kartlar = ["maça ası", "kupa papazı", "karo kızı", "sinek valesi", "kupa onlusu"]
+        self.assertTrue(ayni_kart_var_mi("kupa papaz", kartlar))
+        self.assertTrue(ayni_kart_var_mi("maça as", kartlar))
+        self.assertFalse(ayni_kart_var_mi("kupa 9", kartlar))
+        rastgele = random.Random(3)
+        for _ in range(500):
+            self.assertFalse(ayni_kart_var_mi(rastgele_tampon(kartlar, rastgele), kartlar))
+
+    def test_kart_disi_seceneklerde_tampon_istenir(self):
+        from kalite.kart_testi import main as kart_main
+        with tempfile.TemporaryDirectory() as gecici:
+            ortak = ["--adres", "socket://127.0.0.1:1", "--kayit-klasoru", gecici, "--ekran"]
+            self.assertEqual(kart_main(ortak + ["--kartlar", "kırmızı,mavi,yeşil,sarı,beyaz"]), 1)
+            self.assertEqual(kart_main(ortak + ["--kartlar", "kupa papazı,kupa papaz,karo 5,sinek 2,maça 10"]), 1)
+            self.assertEqual(kart_main(ortak + ["--kartlar", "karo 5,sinek as,sinek 2,maça 10,kupa 3",
+                                                "--tampon", "sinek ası"]), 1)
+
     def test_bozulan_sorular_iptal(self):
         from kalite.kart_testi import bozulanlari_iptal_et
         kayitlar = [{"sira": i, "iptal": 0} for i in range(0, 6)]
@@ -432,6 +453,81 @@ class SonucTablosuTesti(unittest.TestCase):
             tabloya_yaz(tablo, satir)
             with open(tablo, encoding="utf-8", newline="") as f:
                 self.assertEqual(len(list(csv.DictReader(f))), 1)
+
+
+
+def tepkili_gsr(sure_sn: float, anlar: list[float], dusus_mv: float, taban: float = 800.0,
+                tohum: int = 5) -> list[tuple[float, float]]:
+    """50 Hz GSR: her anda 2 sn sonra düşmeye başlayan, ~3 sn'de dibe inip yavaşça dönen tepki."""
+    rnd = random.Random(tohum)
+    olcum = []
+    for i in range(int(sure_sn * 50)):
+        t = i / 50
+        v = taban + rnd.gauss(0, 2)
+        for an in anlar:
+            g = t - an - 2.0
+            if g > 0:
+                v -= dusus_mv * (1 - math.exp(-g / 1.0)) * math.exp(-g / 12.0)
+        olcum.append((t, v))
+    return olcum
+
+
+class GsrTepkiTesti(unittest.TestCase):
+    ANLAR = [60.0, 90.0, 120.0]
+
+    def test_derin_nefeste_dusen_gsr_tepki_verir(self):
+        olcum = tepkili_gsr(150, self.ANLAR, 300)
+        tepkiler = [gsr_tepkisi(olcum, an) for an in self.ANLAR]
+        self.assertTrue(all(t.var for t in tepkiler))
+        self.assertGreater(tepkiler[0].dusus_mv, 150)
+        self.assertTrue(2.0 <= tepkiler[0].baslangic_sn <= 4.0)
+        self.assertEqual(gsr_tepki_karari(tepkiler)[0], "uygun")
+
+    def test_duz_gsr_tepki_vermez(self):
+        olcum = tepkili_gsr(150, self.ANLAR, 0)
+        tepkiler = [gsr_tepkisi(olcum, an) for an in self.ANLAR]
+        self.assertFalse(any(t.var for t in tepkiler))
+        self.assertEqual(gsr_tepki_karari(tepkiler)[0], "yok")
+
+    def test_kucuk_dusus_tepki_sayilmaz(self):
+        olcum = tepkili_gsr(150, self.ANLAR, 30)
+        self.assertEqual(gsr_tepki_karari([gsr_tepkisi(olcum, an) for an in self.ANLAR])[0], "yok")
+
+    def test_tek_denemede_tepki_zayif(self):
+        olcum = tepkili_gsr(150, self.ANLAR[:1], 300)
+        self.assertEqual(gsr_tepki_karari([gsr_tepkisi(olcum, an) for an in self.ANLAR])[0], "zayif")
+
+    def test_elektrot_takili_degilse_olculemez(self):
+        olcum = tepkili_gsr(150, self.ANLAR, 0, taban=2000)
+        tepkiler = [gsr_tepkisi(olcum, an) for an in self.ANLAR]
+        self.assertTrue(all(t is None for t in tepkiler))
+        self.assertEqual(gsr_tepki_karari(tepkiler)[0], "olculemedi")
+
+    def test_alt_sinira_dayanan_tepki_uyarilir(self):
+        olcum = [(t, max(142.0, v)) for t, v in tepkili_gsr(150, self.ANLAR, 400, taban=400)]
+        tepkiler = [gsr_tepkisi(olcum, an) for an in self.ANLAR]
+        self.assertTrue(tepkiler[0].tabana_dayandi)
+        self.assertIn("alt sınıra dayandı", gsr_tepki_karari(tepkiler)[1])
+
+    def test_kendiliginden_tepki_sayilir(self):
+        olcum = tepkili_gsr(60, [20.0, 40.0], 120)
+        self.assertEqual(kendiliginden_tepki_sayisi(olcum, 0, 60), 2)
+        self.assertEqual(kendiliginden_tepki_sayisi(tepkili_gsr(60, [], 0), 0, 60), 0)
+
+    def test_rapor_dosyadan(self):
+        from kalite.gsr_tepki_testi import anlari_yaz, rapor as tepki_raporu
+        with tempfile.TemporaryDirectory() as gecici:
+            klasor = Path(gecici)
+            t0 = 1800000000.0
+            with open(klasor / "olcumler.csv", "w", newline="", encoding="utf-8") as f:
+                yazici = csv.writer(f)
+                yazici.writerow(["t", "seq", "esp_ms", "gsr_mv"])
+                for i, (t, v) in enumerate(tepkili_gsr(150, self.ANLAR, 300)):
+                    yazici.writerow([f"{t0 + t:.3f}", i, int(t * 1000), f"{v:.0f}"])
+            anlari_yaz(klasor, [(i + 1, t0 + an) for i, an in enumerate(self.ANLAR)])
+            metin = tepki_raporu(klasor)
+            self.assertIn("SONUÇ: GSR TEPKİ VERİYOR", metin)
+            self.assertIn("kendiliğinden tepki: 0 kez", metin)
 
 
 if __name__ == "__main__":

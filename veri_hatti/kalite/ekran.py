@@ -15,7 +15,9 @@
 #   ekranı ele geçiremesin diye adres her açılışta değişen bir anahtar (?k=...) içerir. Başka bir
 #   cihazda Başla'ya basılırsa yeni cihaz kullanılır, eskisi "devre dışı" yazar ve terminal
 #   uyarır. Yalnızca Python'un kendi kütüphanesi kullanılır. Okuyucunun canlı yayın kapısıyla
-#   (8765) çakışmasın diye varsayılan kapı 8770.
+#   (8765) çakışmasın diye varsayılan kapı 8770. Telefon başka ağdaysa (ya da okul/iş Wi-Fi'ı
+#   cihazların birbirini görmesini engelliyorsa) bilgisayar telefonun hotspot'una bağlanır; test
+#   internet istemez. Telefonda otomatik kilit kapatılmalı, "Rahatsız Etme" açılmalı.
 
 import json
 import secrets

@@ -11,7 +11,7 @@
 #     nabız tepkisi = sorudan önceki 6 sn'nin ortalama nabzı − soru sonrası 1–8 sn'ninki
 #                    (BPM; pozitif = nabız düştü, model yalanda düşüş buldu)
 #   Bir kartın her sorusu, diğer kartların sorularına göre z-skoruna çevrilir (en küçük sapma
-#   GSR'da 3 mV, nabızda 1,5 BPM; z en fazla ±5), kartın 3 turu ortalanır ve
+#   GSR'da 3 mV, nabızda 1,5 BPM; z en fazla ±5), kartın bütün turları ortalanır ve
 #   0,33 × GSR z + 0,67 × nabız z ile birleştirilir. ŞÜPHELİ ≥ 0,43, YALAN ≥ 0,88. En yüksek
 #   skoru alan kart sistemin tahminidir; 5 kartta rastgele tahminin şansı %20'dir.
 #   Atım temizleme kuralı olcutler.py'deki ile aynıdır (backend'deki temiz_nabiz). Nabız
@@ -248,7 +248,8 @@ def rapor(klasor: Path, gizli: str | None = None) -> str:
         satirlar.append(
             f"{k.kart:<16} {k.soru_sayisi:>4} {_bicim(k.gsr_mv, '+.1f'):>9} mV {_bicim(k.nabiz_bpm, '+.1f'):>9} BPM "
             f"{_bicim(k.gsr_z, '+.2f'):>7} {_bicim(k.nabiz_z, '+.2f'):>8} {_bicim(k.skor, '+.2f'):>6}  {k.karar}{isaret}")
-    satirlar += ["", "Skor = 0,33 × GSR z + 0,67 × nabız z (3 turun ortalaması). ŞÜPHELİ ≥ 0,43, YALAN ≥ 0,88."]
+    tur_sayisi = ayar.get("tur_sayisi") or len({s.tur for s in sorular if s.tur > 0}) or "?"
+    satirlar += ["", f"Skor = 0,33 × GSR z + 0,67 × nabız z ({tur_sayisi} turun ortalaması). ŞÜPHELİ ≥ 0,43, YALAN ≥ 0,88."]
     tahmin = next((k for k in sonuclar if k.skor is not None), None)
     if tahmin:
         satirlar.append(f"Sistemin tahmini (en yüksek skor): {tahmin.kart}")

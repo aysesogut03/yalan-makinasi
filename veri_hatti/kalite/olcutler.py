@@ -13,7 +13,11 @@
 #   Testten önce hızlı kontrol (on_kontrol): son saniyelerde GSR ve atım geliyor mu, GSR alt
 #   sınıra yakın mı? Nefes testi (nefes_farki): 5 sn al / 5 sn ver nefeste sağlıklı kalp her
 #   nefeste hızlanıp yavaşlar (genç yetişkinde en az ~13 BPM, yaşla azalır). Sensör bu
-#   salınımı göremiyorsa atım zamanlarını yumuşatıyordur.
+#   salınımı göremiyorsa atım zamanlarını yumuşatıyordur. GSR tepki testi (gsr_tepkisi): derin
+#   nefes ter bezlerini uyarır, Grove'un değeri birkaç saniyede düşer. Her denemede önceki 3 sn'nin
+#   ortalaması ile sonraki 15 sn'deki en düşük değer (0,5 sn'lik ortalamalarla) karşılaştırılır;
+#   en az 50 mV ve %5 düşüş "tepki" sayılır. Kendiliğinden tepki: dinlenmede değerin önceki 5 sn'nin
+#   en yükseğinden aynı ölçüde düştüğü anlar.
 
 import math
 import statistics as st
@@ -47,6 +51,13 @@ ON_EN_AZ_ATIM_HZ = 0.6
 NEFES_PERIYOT_SN = 10.0
 NEFES_IYI_BPM, NEFES_ZAYIF_BPM = 10.0, 5.0
 NEFES_EN_AZ_FARK_BPM = 3.0
+
+GSR_TEPKI_ONCE_SN = 3.0
+GSR_TEPKI_PENCERE_SN = 15.0
+GSR_TEPKI_DILIM_SN = 0.5
+GSR_TEPKI_EN_AZ_MV = 50.0
+GSR_TEPKI_EN_AZ_ORAN = 0.05
+GSR_TEPKI_EN_AZ_DENEME = 2
 
 
 @dataclass(frozen=True)
@@ -275,3 +286,76 @@ def nefes_karari(yavas_bpm: float | None, normal_bpm: float | None) -> tuple[str
                          "klips değişimi kısmen yumuşatıyor olabilir ya da kişi yönergeye tam uymadı. Bir kez tekrarlayın")
     return "guvenilmez", (f"nefesle nabız yalnızca {yavas_bpm:.1f} BPM salınıyor{ek}: klips atım zamanlarını yumuşatıyor; "
                           "nabız düşüşü bu sensörle güvenilir ölçülemez (MAX30102 ya da EKG düşünülmeli)")
+
+
+@dataclass(frozen=True)
+class GsrTepkisi:
+    onceki_mv: float
+    en_dusuk_mv: float
+    dusus_mv: float
+    dusus_orani: float
+    en_dusuk_sn: float
+    baslangic_sn: float | None
+    tabana_dayandi: bool
+
+    @property
+    def var(self) -> bool:
+        return self.dusus_mv >= GSR_TEPKI_EN_AZ_MV and self.dusus_orani >= GSR_TEPKI_EN_AZ_ORAN
+
+
+def _dilimler(olcumler: list[tuple[float, float]], bas: float, son: float) -> list[tuple[float, float]]:
+    kutular: dict[int, list[float]] = {}
+    for t, v in olcumler:
+        if bas <= t < son:
+            kutular.setdefault(int((t - bas) // GSR_TEPKI_DILIM_SN), []).append(v)
+    return [(bas + k * GSR_TEPKI_DILIM_SN, st.mean(v)) for k, v in sorted(kutular.items())]
+
+
+def gsr_tepkisi(olcumler: list[tuple[float, float]], an: float) -> GsrTepkisi | None:
+    """olcumler: (zaman, GSR mV). an: derin nefes yönergesinin verildiği an."""
+    once = [v for t, v in olcumler if an - GSR_TEPKI_ONCE_SN <= t < an]
+    sonra = _dilimler(olcumler, an, an + GSR_TEPKI_PENCERE_SN)
+    gerekli = GSR_TEPKI_PENCERE_SN / GSR_TEPKI_DILIM_SN
+    if len(once) < GSR_TEPKI_ONCE_SN * OLCUM_HZ * 0.5 or len(sonra) < gerekli * 0.6:
+        return None
+    onceki = st.mean(once)
+    if onceki > ELEKTROT_YOK_MV or max(v for _, v in sonra) > ELEKTROT_YOK_MV:
+        return None
+    en_t, en_dusuk = min(sonra, key=lambda x: x[1])
+    dusus = onceki - en_dusuk
+    baslangic = next((t - an for t, v in sonra if onceki - v >= GSR_TEPKI_EN_AZ_MV / 2), None)
+    ham_en_dusuk = min(v for t, v in olcumler if an <= t < an + GSR_TEPKI_PENCERE_SN)
+    return GsrTepkisi(onceki, en_dusuk, dusus, dusus / onceki if onceki > 0 else 0.0, en_t - an,
+                      baslangic, ham_en_dusuk <= ADC_ALT_MV)
+
+
+def kendiliginden_tepki_sayisi(olcumler: list[tuple[float, float]], bas: float, son: float) -> int:
+    dilim = _dilimler(olcumler, bas, son)
+    pencere = round(5.0 / GSR_TEPKI_DILIM_SN)
+    sayi, icinde = 0, False
+    for i in range(pencere, len(dilim)):
+        tepe = max(v for _, v in dilim[i - pencere:i])
+        dustu = tepe - dilim[i][1] >= GSR_TEPKI_EN_AZ_MV and (tepe - dilim[i][1]) / tepe >= GSR_TEPKI_EN_AZ_ORAN
+        if dustu and not icinde:
+            sayi += 1
+        icinde = dustu
+    return sayi
+
+
+def gsr_tepki_karari(tepkiler: list[GsrTepkisi | None]) -> tuple[str, str]:
+    olculen = [t for t in tepkiler if t is not None]
+    if len(olculen) < GSR_TEPKI_EN_AZ_DENEME:
+        return "olculemedi", ("denemelerin çoğunda GSR verisi eksik ya da elektrot takılı değil; "
+                              "elektrotları kontrol edip tekrarlayın")
+    tepkili = sum(t.var for t in olculen)
+    ek = (" Bazı denemelerde değer alt sınıra dayandı: tepki kırpılıyor, ayar vidasıyla parmak takılıyken "
+          "değeri 600–1500 mV'a getirin." if any(t.tabana_dayandi for t in olculen) else "")
+    if tepkili >= GSR_TEPKI_EN_AZ_DENEME:
+        return "uygun", (f"{len(olculen)} denemenin {tepkili}'inde belirgin düşüş var: GSR bu kişide tepki veriyor, "
+                         "kart testinde kullanılabilir." + ek)
+    if tepkili == 1:
+        return "zayif", (f"{len(olculen)} denemenin yalnızca 1'inde belirgin düşüş var: tepki zayıf ya da tutarsız. "
+                         "Elektrot temasını kontrol edip bir kez tekrarlayın; yine zayıfsa kart testinde GSR'a az güvenin." + ek)
+    return "yok", ("hiçbir denemede belirgin düşüş yok: bu kişide GSR tepki vermiyor olabilir (veri setlerinde "
+                   "kişilerin %10–50'si). Elektrot temasını ve yerini kontrol edip tekrarlayın; yine yoksa kart "
+                   "testinde GSR'a güvenmeyin, sonuç yalnızca nabıza dayanır." + ek)

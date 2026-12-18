@@ -289,7 +289,8 @@ veri_hatti/
 │   ├── ekran.py         kartları kişinin önündeki ekranda (bilgisayar ya da telefon) gösteren küçük sunucu
 │   ├── ekran.html       o ekranda açılan sayfa
 │   ├── kart_degerlendir.py  kart testini modelin kurallarıyla değerlendirir, sonuç tablosuna ekler
-│   └── nefes_testi.py   kulak klipsi nabızdaki hızlı değişimi yakalıyor mu (yavaş nefes testi)
+│   ├── nefes_testi.py   kulak klipsi nabızdaki hızlı değişimi yakalıyor mu (yavaş nefes testi)
+│   └── gsr_tepki_testi.py  GSR bu kişide tepki veriyor mu (derin nefes testi)
 │
 ├── sozlesme/           DİĞER GRUPLARLA ORTAK SÖZLÜK: onlara verdiğimiz verinin biçimi
 │   ├── kayitlar.py      Olcum, Atim, Olay gibi kayıt tipleri (CSV sütunları bunlar)
@@ -363,61 +364,27 @@ nc 127.0.0.1 7600                 # sahte ESP32'nin gönderdiği ham satırları
 .venv/bin/python -m unittest -v   # bütün testler (pyserial olmadan çalıştırılırsa uçtan uca test atlanır)
 ```
 
-### Kalite raporu: kayıt veri seti için uygun mu?
+### Test araçları (`kalite/`): gerçek devreden gelen veri model için uygun mu?
 
-Gerçek devreden alınan kaydın modelde kullanılıp kullanılamayacağını ölçer. Ölçütler `hazir_veri_setleri/README.md`'deki sensör testi kuralından gelir:
+Komutlar `veri_hatti` klasöründen çalıştırılır; okuyucu kapalı olmalı (her araç kendi kaydını açar). `--ekran` verilince yönerge ve kartlar kişinin önündeki ekranda gösterilir: terminalin yazdığı `http://localhost:8770/?k=…` adresi (telefonda aynı Wi-Fi'deki IP'li adres) açılıp Başla'ya basılır. Yöntem, eşikler ve gerekçeler her dosyanın başındaki açıklamadadır.
 
-```
-.venv/bin/python -m kalite                                         # en son kayıt
-.venv/bin/python -m kalite kayitlar/2026-12-16_14-03-10 --bas 60 --sure 180   # yalnızca 60.–240. saniyeler
-```
-
-| Ölçüt | Uygun | Zayıf | Uygun değil |
+| Araç | Ne sorar | Komut | Sonuç |
 |---|---|---|---|
-| Nabız: ardışık atım aralığı farklarının sapması | ≤ 110 ms | 110–150 ms | > 150 ms ya da < 20 ms (atımlar üretilmiş) |
-| GSR gürültüsü | ≤ 10 mV | 10–20 mV | > 20 mV, elektrot takılı değil (> 1950 mV) ya da hiç değişmiyor |
-| Veri akışı | saniyede ≥ 45 ölçüm, boşluk ≤ %2 | | altı |
+| Kalite raporu | Kayıt temiz mi? (2–3 dk kıpırdamadan) | `python -m kalite [KLASÖR] [--bas 60 --sure 120]` | Nabız, GSR ve veri akışı için UYGUN / ZAYIF / UYGUN DEĞİL |
+| Nefes testi | Kulak klipsi nabız değişimini yakalıyor mu? (~3,5 dk) | `python -m kalite.nefes_testi --adres PORT --ekran` | Yavaş nefeste nabız ≥ 10 BPM salınıyorsa YAKALIYOR |
+| GSR tepki testi | GSR bu kişide tepki veriyor mu? (~3 dk, derin nefes ×3) | `python -m kalite.gsr_tepki_testi --adres PORT --ekran` | 3 denemenin ≥ 2'sinde ≥ 50 mV ve %5 düşüş varsa TEPKİ VERİYOR |
+| Kart testi | Gizli kart bulunuyor mu? (~15 dk) | `python -m kalite.kart_testi --adres PORT --ekran --tur 5 --kartlar "karo 5,sinek as,sinek 2,maça 10,kupa 3"` | Soru anları `sorular.csv`'ye yazılır |
+| Kart değerlendirme | Model hangi kartı seçiyor? | `python -m kalite.kart_degerlendir [KLASÖR] --gizli "sinek as"` | Kartların skoru, tahmin, gizli kartın sırası; satır `kayitlar/kart_testi_sonuclari.csv`'ye eklenir |
 
-Atım temizleme kuralı `backend/analiz.py`'deki `temiz_nabiz` ile aynıdır. Sensör testi için kişi sensörler takılıyken 2–3 dakika kıpırdamadan oturur; `--bas` ile alışma süresi atlanır. Sonuç "KISMEN: yalnızca GSR" çıkarsa model nabızsız sınırlarla çalışır.
+(`python` = `.venv/bin/python`, `PORT` = `/dev/cu.usbserial-0001`.) Nefes ve GSR tepki testleri `--degerlendir KLASÖR` ile kayıt almadan yeniden değerlendirilir.
 
-### Kart testi: veri, yalanı veri setindeki gibi ayırabiliyor mu?
+**Yeni kişide sıra:** sensörler takılır, 5 dk alışma → nefes testi (ilk 2–3 kişide) → GSR tepki testi → kart testi. Kişi normal nefes alır, kıpırdamaz, hiçbir tuşa basmaz; Enter'a operatör basar.
 
-Arayüz ve backend açılmadan yapılır. Kişi 5 iskambil kartından birini gizlice seçer, operatör bilmez; her kart 3 turda karışık sırayla sorulur (`hazir_veri_setleri/README.md`, Yöntem 1b). Önerilen yol **ekran modu**dur; veri setlerindeki deneylere benzer:
-
-```
-.venv/bin/python -m kalite.kart_testi --adres /dev/cu.usbserial-0001 --ekran --kartlar "karo 5,sinek as,sinek 2,maça 10,kupa 3"
-.venv/bin/python -m kalite.kart_degerlendir --gizli "sinek as"      # test bitince, seçilen kart öğrenilince
-```
-
-Araç iki adres yazar: kişinin önündeki ekran bu bilgisayarsa `http://localhost:8770/?k=…`, aynı Wi-Fi'deki telefonsa `http://<bilgisayarın IP'si>:8770/?k=…`. Sondaki `k` her açılışta değişen bir anahtardır; aynı ağdaki başka biri ekranı ele geçiremesin diye konur, adres aynen açılmalı. Sayfada Başla'ya dokunulur. Başka bir cihazda Başla'ya basılırsa kartlar o cihaza geçer, terminal uyarır. Sonra:
-
-| | Veri setlerinde (mgbck, gdfqa) | Ekran modu | Operatör modu (`--ekran` olmadan) |
-|---|---|---|---|
-| Kart nasıl gelir | Ekranda ~1 sn | Ekranda 1 sn (`--kart-suresi`) | Operatör sesli sorar |
-| Soru anını kim yazar | Bilgisayar | Ekran (kartı çizdiği an) | Operatör Enter'a basar |
-| Sorular arası | ~21 sn | 20 sn (`--aralik`) | 20 sn |
-| Puanlanmayan ilk soru | Her blok başında | Her tur başında 1 tampon kart | Bir kez |
-| Bloklar arası mola | ~80 sn | 60 sn (`--mola`) | yok |
-| Cevap | Kaydedilmemiş | İçinden "hayır" (`--cevap sesli` ile sesli) | Sesli "Hayır" |
-
-**Tampon kart:** 5 kartın dışından rastgele bir karttır (ör. kupa 7). Aradan sonra gelen ilk uyarıya herkes, yalan söylemese bile, büyük tepki verir; bu tepki gerçek kartlara karışmasın diye gösterilir ama puanlanmaz.
-
-**Telefon ve gecikme:** Komut telefona birkaç on ya da yüz milisaniye geç ulaşabilir. Bu sonucu bozmaz, çünkü kayda komutun gönderildiği an değil, telefonun kartı çizdiği an yazılır. Telefonun saati de bilgisayarın saatine göre düzeltilir. Ekran 5 sn içinde "gösterdim" demezse ya da kart komutu ekrana 2 sn'den geç ulaşırsa (telefon bir an arka plana geçtiyse) o soru sayılmaz ve terminalde uyarı çıkar. Telefonda otomatik kilit kapatılmalı, "Rahatsız Etme" açılmalı. Telefon ile bilgisayar aynı Wi-Fi'de değilse bilgisayar telefonun kişisel erişim noktasına (hotspot) bağlanır; test internet istemez. Hotspot'tayken bilgisayar arka planda (iCloud, güncellemeler) telefonun mobil verisini kullanabilir ve bağlantıyı yavaşlatabilir; gecikme yine ölçülüp düzeltilir, değerlendirme raporunda yazar.
-
-**Kontroller:** Kalibrasyonun sonunda son 30 sn'ye bakılır. GSR 300 mV'un altındaysa (tepkiler 150 mV tabanında kırpılır), elektrot takılı değilse ya da atım gelmiyorsa test başlamadan uyarılır. Test bitince bozulan soruların (öksürük, konuşma, hareket) numaraları yazılarak iptal edilir.
-
-**Kaydedilenler:** Soru anları kayıt klasöründeki `sorular.csv`'ye, test ayarları ve ekran gecikmeleri `kart_testi.json`'a yazılır. Değerlendirme modelin kurallarını uygular (GSR tepkisi, nabız düşüşü, diğer kartlara göre z-skoru, 3 tur ortalaması, 0,33 / 0,67 ağırlık) ve en yüksek skoru alan kartı tahmin eder. Yalnızca GSR'a göre kararı da ayrıca yazar. `--gizli` verilince sonuç `kayitlar/kart_testi_sonuclari.csv`'ye bir satır olarak eklenir; birkaç kişinin testi orada yan yana görülür.
-
-### Nefes testi: kulak klipsi nabızdaki değişimi yakalıyor mu?
-
-Kart testinde nabız atımdan atıma çok az oynadı. Bu, kişinin nabzının yüksek olmasından da, klipsin atım zamanını yumuşatmasından da olabilir. Ayırmak için: 1 dk normal nefes, 1 dk yavaş nefes (5 sn al, 5 sn ver), 1 dk normal nefes. Yavaş nefeste sağlıklı kalp her nefeste belirgin hızlanıp yavaşlar (genç yetişkinde en az ~13 BPM).
-
-```
-.venv/bin/python -m kalite.nefes_testi --adres /dev/cu.usbserial-0001            # yönerge terminalde
-.venv/bin/python -m kalite.nefes_testi --adres /dev/cu.usbserial-0001 --ekran    # yönerge kişinin ekranında da
-```
-
-Her 10 sn'lik nefes döngüsünde en hızlı ve en yavaş nabız arasındaki fark ölçülür. Fark ≥ 10 BPM ve normal nefestekinden belirgin büyükse klips yakalıyor demektir. 5–10 BPM zayıftır, 5 BPM'nin altında klips yakalayamıyor demektir; bu durumda nabız düşüşü bu sensörle ölçülemez.
+**Kart testinde bilinmesi gerekenler:**
+- Her turun başında puanlanmayan bir tampon kart gösterilir (aradan sonraki ilk karta herkes büyük tepki verir). Kartlar ekrandaki görünüşe göre karşılaştırılır; seçenekler oyun kartı değilse `--tampon` ile aynı türden bir seçenek verilir.
+- Kalibrasyondan sonra GSR < 300 mV, elektrot takılı değil ya da atım yoksa uyarı çıkar. Test bitince bozulan soruların numaraları yazılıp iptal edilir.
+- Kayda kartın ekrana çizildiği an yazılır; telefon gecikmesi ve saat farkı düzeltilir. Ekran 5 sn içinde onay vermezse o soru sayılmaz. Telefonda otomatik kilit kapatılmalı, "Rahatsız Etme" açılmalı.
+- Neden 5 tur: veri setinde 5 kartla bulma 3 turda %54, 5 turda %62; gizli kart yokken yanlış YALAN %15 → %3 (`hazir_veri_setleri/README.md`, 7. bölüm).
 
 ## 8. Elektrikçilere notlar (öneri)
 

@@ -4,7 +4,8 @@
 #   gösterir, her sorunun sorulduğu anı kaydeder.
 #
 # AYRINTI: Okuyucuyu arka planda başlatır (kayıt kayitlar/<tarih>/ klasörüne gider), 60 sn
-#   kalibrasyondan sonra 5 iskambil kartının her birini 3 turda karışık sırayla sorar. Soru
+#   kalibrasyondan sonra 5 iskambil kartının her birini turlar halinde karışık sırayla sorar
+#   (--tur, varsayılan 3; önerilen 5: hazir_veri_setleri/README.md, 7. bölüm). Soru
 #   anları kayıt klasöründeki sorular.csv'ye, testin ayarları kart_testi.json'a yazılır. Kişi
 #   5 karttan birini gizlice seçer; operatör bilmez (hazir_veri_setleri/README.md, Yöntem 1b).
 #   Kalibrasyonun sonunda son 30 sn'ye bakılır: GSR alt sınıra yakınsa ya da atım gelmiyorsa
@@ -40,9 +41,23 @@ DESTE = [f"{renk} {deger}" for renk in ("maça", "kupa", "karo", "sinek")
          for deger in ("as", "2", "3", "4", "5", "6", "7", "8", "9", "10", "vale", "kız", "papaz")]
 
 
+def _gorunum(ad: str) -> tuple:
+    from .ekran import kart_gorunumu
+    return tuple(sorted(kart_gorunumu(ad).items()))
+
+
+def oyun_karti_mi(ad: str) -> bool:
+    from .ekran import kart_gorunumu
+    return "yazi" not in kart_gorunumu(ad)
+
+
+def ayni_kart_var_mi(ad: str, kartlar: list[str]) -> bool:
+    """Yazılışı farklı olsa da ekranda aynı görünen kart ("kupa papazı" = "kupa papaz" = K♥)."""
+    return _gorunum(ad) in {_gorunum(k) for k in kartlar}
+
+
 def rastgele_tampon(kartlar: list[str], rastgele: random.Random) -> str:
-    sorulan = {k.casefold() for k in kartlar}
-    return rastgele.choice([k for k in DESTE if k.casefold() not in sorulan])
+    return rastgele.choice([k for k in DESTE if not ayni_kart_var_mi(k, kartlar)])
 
 
 TUR_SAYISI = 3
@@ -341,8 +356,13 @@ def main(argv: list[str] | None = None) -> int:
             raise ValueError("tur sayısı 1–8 olmalı")
         rastgele = random.Random(argumanlar.tohum)
         tampon = argumanlar.tampon.strip() if argumanlar.tampon else None
-        if tampon and tampon.casefold() in {k.casefold() for k in kartlar}:
-            raise ValueError("tampon kart, sorulan 5 kartın dışında olmalı")
+        if tampon and ayni_kart_var_mi(tampon, kartlar):
+            raise ValueError("tampon kart, sorulan kartların dışında olmalı (yazılışı farklı olsa da aynı kart olamaz)")
+        if tampon is None and not all(oyun_karti_mi(k) for k in kartlar):
+            raise ValueError("seçenekler oyun kartı değil: --tampon ile aynı türden, sorulmayan bir seçenek verin "
+                             "(ör. seçenekler renkse --tampon \"mor\")")
+        if len({_gorunum(k) for k in kartlar}) != len(kartlar):
+            raise ValueError("iki seçenek ekranda aynı görünüyor (ör. \"kupa papazı\" ve \"kupa papaz\")")
         if argumanlar.ekran:
             from .ekran import VARSAYILAN_KAPI, Ekran
             try:

@@ -15,6 +15,7 @@
 #     ekran.py, ekran.html kartları kişinin önündeki ekranda (bilgisayar ya da telefon) gösterir
 #     kart_degerlendir.py  kart testini modelin kurallarıyla değerlendirir: gizlenen kart ayrılıyor mu
 #     nefes_testi.py       yavaş nefes testi: kulak klipsi nabızdaki hızlı değişimi yakalıyor mu
+#     gsr_tepki_testi.py   derin nefes testi: GSR bu kişide tepki veriyor mu
 #   Kullanım (veri_hatti klasöründen):
 #     .venv/bin/python -m kalite                         en son kayıt
 #     .venv/bin/python -m kalite kayitlar/2026-12-16_14-03-10
