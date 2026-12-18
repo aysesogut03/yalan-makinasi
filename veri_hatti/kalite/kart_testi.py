@@ -278,7 +278,9 @@ def ekran_testi_yurut(klasor: Path, surec: subprocess.Popen, ekran, kartlar: lis
     for tur, kod, tampon_mu in sira:
         if tur != onceki_tur:
             bekle(max(0.0, sonraki - time.monotonic()), "Son kartın tepkisi bekleniyor", surec)
-            ekran.yazi("Kısa mola", "Rahatla, ama elektrotlara ve klipse dokunma. Birazdan devam ediyor.")
+            ekran.yazi(f"Mola: {tur_sayisi - onceki_tur} tur kaldı",
+                       f"{onceki_tur} / {tur_sayisi} tur bitti. Rahatla, ama elektrotlara ve klipse dokunma. "
+                       "Birazdan devam ediyor.")
             bekle(mola_sn, f"Mola (tur {onceki_tur} bitti)", surec)
             ekran.arti()
             onceki_tur, sonraki = tur, time.monotonic() + 10
