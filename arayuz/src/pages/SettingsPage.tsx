@@ -448,7 +448,7 @@ export const SettingsPage: React.FC = () => {
           {ayarlar && agirlik ? (
             <div className="space-y-5">
               <SayiAlani etiket="GSR (terleme)" aciklama="En güvenilir işaret." deger={agirlik.gsr} min={0} max={1} adim={0.05} birim={`· %${yuzde(agirlik.gsr)}`} degistir={(v) => agirlikDegistir('gsr', v)} />
-              <SayiAlani etiket="Nabız" aciklama="Parmak sensörde değilse hesaba katılmaz." deger={agirlik.nabiz} min={0} max={1} adim={0.05} birim={`· %${yuzde(agirlik.nabiz)}`} degistir={(v) => agirlikDegistir('nabiz', v)} />
+              <SayiAlani etiket="Nabız" aciklama="Kulak klipsi nabız alamıyorsa hesaba katılmaz." deger={agirlik.nabiz} min={0} max={1} adim={0.05} birim={`· %${yuzde(agirlik.nabiz)}`} degistir={(v) => agirlikDegistir('nabiz', v)} />
               <SayiAlani etiket="Görüntü işleme" aciklama="Tek başına karar vermez; yalnızca GSR ya da nabızla birlikte kullanılır." deger={agirlik.goruntu} min={0} max={1} adim={0.05} birim={`· %${yuzde(agirlik.goruntu)}`} degistir={(v) => agirlikDegistir('goruntu', v)} />
               {fizyolojikYok && (
                 <p className="text-[11px] font-semibold text-rose-600">GSR ve nabızdan en az biri 0'dan büyük olmalı.</p>

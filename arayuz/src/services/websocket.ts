@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 
 export interface OlcumData {
   timestamp: number;
-  heartRate: number | null;   // Parmak nabız sensöründe değilse null
+  heartRate: number | null;   // Kulak klipsi nabız alamıyorsa null
   gsr: number;
   elektrot: boolean | null;   // GSR elektrotları parmakta mı (backend eski sürümse null)
   alinma: number;             // bu bilgisayarda alındığı an (ms); veri kesilince bayat sayılır

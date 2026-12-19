@@ -28,7 +28,7 @@ export interface KalibrasyonDurumu {
 function sorun(son: OlcumData | undefined, baglantiVar: boolean, nabizsiz: boolean): string | null {
   if (!baglantiVar || !son || Date.now() - son.alinma > BAYAT_MS) return 'Devreden veri gelmiyor.';
   if (son.elektrot === false) return 'GSR elektrotları parmakta değil.';
-  if (son.heartRate == null && !nabizsiz) return 'Nabız alınamıyor: parmak nabız sensörünün üstünde mi?';
+  if (son.heartRate == null && !nabizsiz) return 'Nabız alınamıyor: kulak klipsi yerinde mi?';
   return null;
 }
 
