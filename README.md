@@ -140,14 +140,13 @@ yalanmakinesi/
 | Konu | Karar | Durum |
 |---|---|---|
 | Bilgisayar tarafı dili | Python 3.12 (görüntü işleme 3.9–3.12 ister) | Kararlaştırıldı; sürüm `.python-version` dosyasında |
-| ESP32 dili | C++ (Arduino) | Öneri |
-| ESP32 ile bilgisayar arası bağlantı | USB seri | Öneri; kesinleşmedi |
+| ESP32 dili | C++ (Arduino); ESP32 yalnızca ölçüp gönderir, işleme bilgisayarda | Kararlaştırıldı (veri hattı) |
+| ESP32 ile bilgisayar arası bağlantı | USB seri, 115200 baud, protokol v1 | Kararlaştırıldı: [veri_hatti/README.md](veri_hatti/README.md) |
 | Kod paylaşımı | Ortak git deposu | Kararlaştırıldı, açılacak |
 | Veri tabanı | PostgreSQL, Supabase'te (Frankfurt); internet yoksa yerel SQLite | Kuruldu: [backend/README.md](backend/README.md) |
 
 ## 10. Açık konular
 
-- Arayüzün türü: masaüstü, web ya da mobil. Canlı veri yayınının tekniği buna bağlı.
 - `sozlesme/` paketini kimin yöneteceği.
 - Ana uygulamayı, yani kurulum noktasını kimin yazacağı. Arayüz en doğal aday.
 - ESP32 kodunu kimin yazacağı: veri hattı mı, elektrikçiler mi, birlikte mi?
@@ -180,4 +179,4 @@ Proje kökündeki `baslat.py` bütün sistemi tek komutla açar: backend, arayü
 | `python3 baslat.py --goruntu` | Görüntü işlemeyi de açar (yalnızca Windows, 8001 kapısı; kurulum için `--kur --goruntu`) |
 | `python3 baslat.py --sahte-goruntu` | Kamerasız sahte görüntü sunucusu: arayüzün Görüntü İşleme sayfasını macOS/Linux'ta denemek için |
 
-Arayüz: http://localhost:5173, giriş `admin / 123` (geçici).
+Arayüz: http://localhost:5173, giriş `admin / 123` (ilk açılıştan sonra Ayarlar'dan değiştirin).

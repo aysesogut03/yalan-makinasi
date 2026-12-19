@@ -94,9 +94,28 @@ Adres değişecekse `backend/.env`'ye `GORUNTU_URL=http://127.0.0.1:8001` yazıl
 **Kamera kendiliğinden açılır:** Canlı Ölçüm'de "Ölçümü Başlat"a basılınca (`POST
 /api/oturumlar/kayit/{kayit_id}/baslat`) sunucu çalışmıyorsa backend onu `goruntu_isleme/.venv`
 ile önizleme penceresi olmadan başlatır (`goruntu_sureci.py`), kamera hazır olunca görüntü
-kalibrasyonunu (45 sn) başlatır. Ölçüm bitince yalnızca kendi açtığı sunucuyu kapatır; `baslat.py
+kalibrasyonunu Ayarlar'daki kalibrasyon süresiyle başlatır (sunucu açılışta kendiliğinden kalibre olmaz;
+sayfa yenilenip aynı oturuma dönülürse yeniden kalibre edilmez). Ölçüm bitince yalnızca kendi açtığı sunucuyu kapatır; `baslat.py
 --goruntu` ile açılmış sunucuya dokunmaz. Kamera numarası `.env`'de `GORUNTU_KAMERA` (varsayılan 0);
 sunucunun çıktısı `backend/goruntu_sunucusu.log`'a yazılır. Kurulum: `python3 baslat.py --kur --goruntu`.
+
+## Giriş
+
+`/api/login` dışındaki bütün `/api/*` uçları ve websocket'ler giriş anahtarı (JWT, 12 saat) ister:
+`Authorization: Bearer <anahtar>` başlığı ya da `?token=<anahtar>` (websocket ve indirme bağlantıları için).
+İmza anahtarı ortam değişkeni `YALAN_MAKINESI_GIZLI_ANAHTAR`'dan okunur; yoksa ilk açılışta
+`backend/.gizli_anahtar` dosyasına üretilir (git'e girmez). CORS yalnızca bu bilgisayardaki sayfalara
+(`localhost` / `127.0.0.1`) açıktır.
+
+## Kart testi
+
+`kart_testi_akisi.py` kart testini yürütür (Kart Testi sayfası, `/api/kart-testi/*`, `WS /ws/kart-testi`).
+Ayarlar ve puanlama `veri_hatti/kart_testi_kararlari.txt`'e uyar; skor yalnızca veri hattının
+`kart_degerlendir`'i ile hesaplanır, bu yüzden arayüzdeki skor terminal aracıyla birebir aynıdır.
+Kayıtlar `backend/kart_testleri/<kayit_id>/` altına yazılır (kişisel sağlık verisi, git'e girmez).
+Sinyal kesilmesi backend'de anlaşılır (ESP32 yalnızca veri gönderir): GSR elektrot eşiğinin altı,
+2 sn'den uzun atımsızlık ya da canlı klasörün durması. Görüntü testin kalibrasyonu başlarken
+kalibre edilir ve kaydedilir, ama tahmine katılmaz (ağırlık 0).
 
 ## Kalibrasyon
 
@@ -113,7 +132,7 @@ oturumlar için: `.venv/bin/python yarim_oturumlar.py` (listeler), `--sil` (sile
 | Uç | Ne yapar |
 |---|---|
 | `GET /api/goruntu/durum` | bağlı mı, hangi oturuma kaydediyor, son değerler |
-| `POST /api/goruntu/kalibre` | kişinin baz çizgisini yeniden alır (45 sn) |
+| `POST /api/goruntu/kalibre` | kişinin baz çizgisini yeniden alır (Ayarlar'daki kalibrasyon süresi) |
 | `WS /ws/goruntu` | arayüz için saniyede bir aynı durum |
 | `GET /api/oturumlar/{id}/goruntu` | oturumun görüntü zaman serisi ve soru soru görüntü tepkisi |
 

@@ -25,18 +25,27 @@ yalan-makinasi-main/
 │   ├── src/
 │   │   ├── assets/
 │   │   ├── components/
-│   │   │   ├── HeaderBar.tsx       # Üst durum bilgi çubuğu
-│   │   │   ├── LiveChart.tsx       # uPlot canlı sinyal zaman çizgisi
-│   │   │   ├── SensorCard.tsx      # Metrik gösterge kartları
-│   │   │   └── Sidebar.tsx         # Sol navigasyon menüsü
+│   │   │   ├── HeaderBar.tsx       # Üst durum bilgi çubuğu (veri hattı rozeti)
+│   │   │   ├── Sidebar.tsx         # Sol navigasyon menüsü
+│   │   │   ├── LiveChart.tsx, SensorCard.tsx            # Canlı grafik ve metrik kartları
+│   │   │   ├── KalibrasyonKarti.tsx, KalibrasyonSonucu.tsx
+│   │   │   ├── SoruPaneli.tsx, SoruGrubu.tsx, SoruSonucKarti.tsx, KararRozeti.tsx
+│   │   │   ├── GoruntuCanliKart.tsx, GoruntuOturumOzeti.tsx, TelefonKamerasiKarti.tsx
+│   │   │   └── KartTestiGrafik.tsx, KartTestiSonucu.tsx  # Kart testi grafikleri ve sonuç kartı
 │   │   ├── pages/
-│   │   │   ├── Dashboard.tsx       # Genel Bakış ve hızlı deney paneli
-│   │   │   ├── LiveMeasure.tsx     # Canlı Sinyal/Ölçüm, soru akışı ve kontrol alanı
-│   │   │   ├── NewSession.tsx      # Yeni Oturum hazırlığı ve soru ekleme ekranı
-│   │   │   └── Participants.tsx   # Katılımcı kayıt ve yönetimi
+│   │   │   ├── Login.tsx           # Giriş (API ve websocket'ler giriş ister)
+│   │   │   ├── Dashboard.tsx       # Genel Bakış
+│   │   │   ├── Participants.tsx    # Katılımcı kayıt ve yönetimi
+│   │   │   ├── NewSession.tsx      # Yeni Oturum hazırlığı ve soru ekleme
+│   │   │   ├── LiveMeasure.tsx     # Canlı Sinyal/Ölçüm: kalibrasyon, soru akışı
+│   │   │   ├── KartTesti.tsx       # Kart testi: hazırlık, akış, kesilme uyarıları, sonuç
+│   │   │   ├── VisionPage.tsx      # Görüntü işleme (kamera ve yüz analizi)
+│   │   │   ├── SessionSummary.tsx, SessionHistory.tsx  # Oturum özeti ve geçmişi
+│   │   │   └── SettingsPage.tsx    # Ayarlar
 │   │   ├── services/
-│   │   │   ├── sinyalisleme.ts     # Nabız tahmini ve sinyal algoritmaları
-│   │   │   └── websocket.ts        # C Grubu Veri Hattı WebSocket istemcisi
+│   │   │   ├── api.ts              # REST istemcisi (giriş anahtarı, 401'de çıkış)
+│   │   │   ├── websocket.ts        # Canlı ölçüm akışı (backend /ws)
+│   │   │   ├── kartTesti.ts, goruntu.ts, kalibrasyon.ts, ayarlar.ts, soruPlani.ts
 │   │   ├── App.tsx                 # Ana sayfa düzeni ve sekme yönetimi
 │   │   ├── index.css               # Tailwind CSS & uPlot stil tanımları
 │   │   ├── main.tsx                # Uygulama giriş noktası
