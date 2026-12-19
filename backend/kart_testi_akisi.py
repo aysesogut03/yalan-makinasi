@@ -40,7 +40,7 @@ from kalite.ekran import VARSAYILAN_KAPI, Ekran  # noqa: E402
 from kalite.olcutler import on_kontrol  # noqa: E402
 
 import sinyal_arsivi  # noqa: E402
-from kayit_okuyucu import KAYIT_DIZINI, canli_mi, en_guncel_oturum  # noqa: E402
+from kayit_okuyucu import CanliOkuyucu, canli_mi, en_guncel_oturum  # noqa: E402
 
 TEST_DIZINI = Path(__file__).resolve().parent / "kart_testleri"
 PAY_SN = 30            # ölçümler test aralığının bu kadar dışından da kopyalanır
@@ -191,6 +191,8 @@ class KartTesti:
         self.hata: str | None = None
         self._hedef: float | None = None   # bekleme bitişi (monotonic), kalan süre için
         self._veri_var = True
+        self._izleyici: CanliOkuyucu | None = None   # kesilme (elektrot, nabız) için canlı akış
+        self._sinyal: dict = {}
         self._kilit = threading.RLock()
         self._dur = threading.Event()
         self._basla = threading.Event()
@@ -272,7 +274,7 @@ class KartTesti:
                 "sayilan": self.sayilan, "kalan_sn": kalan, "ayar": self.ayar,
                 "telefon_adresleri": self.ekran.adresler() if self.durum not in ("bitti", "iptal", "hata") else [],
                 "telefon_bagli": self.ekran.bagli_mi() if self.durum not in ("bitti", "iptal", "hata") else False,
-                "veri_var": self._veri_var, "on_kontrol": self.on_kontrol_sonucu, "uyarilar": list(self.uyarilar),
+                "veri_var": self._veri_var, "sinyal": self._sinyal if self._veri_var else {}, "on_kontrol": self.on_kontrol_sonucu, "uyarilar": list(self.uyarilar),
                 "gosterimler": [{**k, "kart": kart} for k, kart in zip(self.kayitlar, self._kartlar)],
                 "olaylar": list(self.olaylar), "sonuc": self.sonuc, "hata": self.hata,
             }
@@ -302,6 +304,16 @@ class KartTesti:
                 self._uyar(f"Veri hattı yeni kayıt klasörü açtı ({klasor.name}); ölçümler birleştirilecek.")
             self.canli_klasorler.append(klasor)
             self._olay("veri_klasoru", klasor.name)
+            self._izleyici = CanliOkuyucu(klasor)
+        # ESP32 veri işlemez: elektrot ve nabız kesilmesi ham akıştan bulunur, olay olarak kaydedilir
+        self._izleyici.ilerle()
+        nokta = self._izleyici.nokta()
+        if nokta is None:
+            return
+        onceki, self._sinyal = self._sinyal, nokta
+        for alan, kesik, olay in (("elektrot", False, "elektrot"), ("nabiz_kesik", True, "nabiz")):
+            if alan in onceki and onceki[alan] != nokta[alan]:
+                self._olay(f"{olay}_kesildi" if nokta[alan] == kesik else f"{olay}_geldi")
 
     def _bekle(self, saniye: float, asama: str | None = None) -> None:
         self._bekle_ana(time.monotonic() + max(0.0, saniye), asama)

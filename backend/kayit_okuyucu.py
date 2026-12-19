@@ -12,6 +12,9 @@ NABIZ_PENCERE_SN = 10
 NABIZ_TUTMA_SN = 6     # son geçerli nabız bu kadar süre ekranda tutulur
 NABIZ_YUMUSATMA = 0.3  # üstel ortalama katsayısı (küçük = daha sakin)
 MIN_KAYIT_BAYT = 100000
+# ESP32 veri işlemez, yalnızca gönderir; kesilmeyi burada ham akıştan buluruz. Eşik, kart kodundaki
+# NABIZ_YOK kuralıyla aynı (veri_hatti/README.md, 4. bölüm): 2 saniyedir atım gelmediyse nabız kesik.
+NABIZ_KESIK_SN = 2.0
 
 
 def sayi(deger):
@@ -204,6 +207,8 @@ class CanliOkuyucu:
         # GSR varsa nokta her zaman gönderilir; nabız hesaplanamıyorsa (parmak sensörde
         # değilse) None olur ve arayüz onu "--" olarak gösterir.
         nabiz = self._guncel_nabiz()
+        son_atim = self._atimlar[-1] if self._atimlar else None
+        atimsiz = None if son_atim is None else max(0.0, self._son_t - son_atim)
         return {
             "timestamp": round(self._son_t * 1000),
             "heartRate": nabiz,
@@ -211,4 +216,7 @@ class CanliOkuyucu:
             "gsr": round(self._son_gsr, 1),
             # Kalibrasyon için: GSR elektrotları parmakta mı (açık devrede ~2050 mV okunur)
             "elektrot": self._son_gsr < ELEKTROT_YOK_MV,
+            # Kesilme: son atımdan bu yana geçen süre (atım hiç gelmediyse null) ve 2 sn'yi aştı mı
+            "atimsiz_sn": None if atimsiz is None else round(atimsiz, 1),
+            "nabiz_kesik": atimsiz is None or atimsiz > NABIZ_KESIK_SN,
         }
