@@ -181,7 +181,7 @@ Proje kökündeki `baslat.py` bütün sistemi tek komutla açar: backend, arayü
 
 Arayüz: http://localhost:5173, giriş `admin / 123` (ilk açılıştan sonra Ayarlar'dan değiştirin).
 
-## 13. Bu dalda yapılanlar (`butun-proje`)
+## 13. Bu dalda yapılanlar (`son-dokunuşlar`)
 
 Bu dal, `veri-hatti` dalının güncel hali (d756b65) üzerine kuruldu. Veri hattının kodu (`veri_hatti/`) hiç değiştirilmedi; puanlama yalnızca veri hattının `kalite/kart_degerlendir.py`'si ile yapılır. Diğer dallara dokunulmadı.
 
