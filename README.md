@@ -180,3 +180,79 @@ Proje kökündeki `baslat.py` bütün sistemi tek komutla açar: backend, arayü
 | `python3 baslat.py --sahte-goruntu` | Kamerasız sahte görüntü sunucusu: arayüzün Görüntü İşleme sayfasını macOS/Linux'ta denemek için |
 
 Arayüz: http://localhost:5173, giriş `admin / 123` (ilk açılıştan sonra Ayarlar'dan değiştirin).
+
+## 13. Bu dalda yapılanlar (`butun-proje`)
+
+Bu dal, `veri-hatti` dalının güncel hali (d756b65) üzerine kuruldu. Veri hattının kodu (`veri_hatti/`) hiç değiştirilmedi; puanlama yalnızca veri hattının `kalite/kart_degerlendir.py`'si ile yapılır. Diğer dallara dokunulmadı.
+
+### Kart testi (yeni)
+
+- **Arayüz:** Kart Testi sayfası (`arayuz/src/pages/KartTesti.tsx`), diğer sayfalarla aynı görünümde.
+  - **Hazırlık:** kişi kodu (isim yazılmaz) ve ayarlar. Ayarlar `veri_hatti/kart_testi_kararlari.txt`'teki değerlerle dolu gelir: 5 kart, 5 tur, 3 sn kart, 20 sn aralık, 30 sn mola, 60 sn kalibrasyon.
+  - **Telefon:** kişinin telefonu için adres ve kopyala düğmesi.
+  - **Test sırasında:** aşama, ilerleme, kalan süre, "Bu kart bozuldu" ve Durdur düğmeleri.
+  - **Bağlantı rozetleri:** telefon, ESP verisi, GSR elektrotu, nabız, kamera.
+  - **Bitiş:** sonuçtan önce iki soru sorulur (kararlar 6e): bozulan kartlar ve gerçek kart.
+  - **Grafikler:** tüm test (aşama çizgileri, kart anları, kesilme işaretleri, görüntü olay bandı) ve kart pencereleri. Kart pencereleri tek gösterim ya da beş kartın ortalaması olarak, kart anının −6 ile +9 sn arasını gösterir.
+- **Sonuç kartı:**
+  - Tahmin ve güven grubu: fark < 0,3 düşük, 0,3–0,7 orta, ≥ 0,7 yüksek.
+  - **1. ile 2. kart arası skor farkı** ayrı bir kutuda, güven eşikleri işaretli bir çubukla gösterilir. Sıralamada her kartın bir üstteki karttan farkı yazar.
+  - Yalnız GSR, yalnız nabız ve yalnız görüntü sıraları; 3. ve 5. tur sonundaki tahminler.
+  - Gerçek kart seçilince tahminin tutup tutmadığı ve gerçek kartın sırası gösterilir.
+  - Geçmiş testler listeden açılır.
+- **Backend:** `backend/kart_testi_akisi.py`, `/api/kart-testi/*` uçları, `WS /ws/kart-testi`, veritabanında `kart_testleri`, `kart_gosterimleri`, `kart_olaylari` tabloları.
+  - Kayıtlar `backend/kart_testleri/<kayit_id>/` altına yazılır. Bunlar kişisel sağlık verisidir ve git'e girmez.
+- **Kabul ölçütü sağlandı:** arayüzdeki skorlar, aynı klasörde çalıştırılan terminal aracının (`python -m kalite.kart_degerlendir <klasör>`) skorlarıyla birebir aynıdır.
+
+### Sinyal kesilmesi
+
+ESP32 yalnızca ölçüp gönderir; kesilme bilgisayarda anlaşılır ve arayüzde gösterilir:
+- **Elektrot:** GSR, elektrot eşiğinin altına düşerse.
+- **Nabız:** 2 sn'den uzun süre atım gelmezse.
+- **ESP verisi:** canlı kayıt klasörü durursa.
+
+Kesilmeler test olaylarına yazılır ve grafikte kırmızıyla işaretlenir.
+
+### Görüntü işleme
+
+- **Kart testinde kayıt:** kamera test boyunca kaydedilir (`goruntu.csv`, `goruntu_olaylari.csv`). Olaylar kart anına göre sayılır: önceki pencere −2..0 sn, sonraki pencere 0..5 sn.
+  - Bu olaylar ekranda gösterilir ama **tahmine katılmaz** (ağırlık 0); pencereyi görüntü ekibi kesinleştirecek.
+- **Kalibrasyon:** görüntü sunucusu açılışta kendiliğinden kalibre olmaz. Kalibrasyon testle birlikte ve testin kalibrasyonuyla aynı sürede başlar: kart testinde kart testinin kalibrasyon süresi, Canlı Ölçüm'de Ayarlar'daki süre.
+- **Telefon kamerası:** `veri-hatti` dalındaki gibidir (telefonun tarayıcısı, `GORUNTU_KAMERA=tarayici`). Telefon bağlanana kadar Kart Testi rozeti "Telefon kamerası bekleniyor" der.
+
+### Güvenlik
+
+- **Giriş zorunlu:** `/api/login` dışındaki bütün API uçları ve websocket'ler giriş anahtarı ister.
+- **CORS:** yalnızca bu bilgisayardaki sayfalara (`localhost`, `127.0.0.1`) açıktır.
+- **İmza anahtarı:** koddan çıkarıldı. `YALAN_MAKINESI_GIZLI_ANAHTAR` ortam değişkeninden okunur; yoksa ilk açılışta git dışı `backend/.gizli_anahtar` dosyasına üretilir.
+
+### Düzeltmeler
+
+- **Canlı Ölçüm:** sayfa yenilenip aynı oturumda yeniden Başlat'a basılınca kalibrasyon tekrarlanmaz, süre sıfırlanmaz.
+- **Nabız aralığı:** oturum özetindeki atım aralığı sınırı diğer yerlerle ve veri hattıyla aynı oldu (0,33–1,5 sn).
+- **Veritabanı:** görüntü ölçümleri, kart gösterimleri ve olaylar satır satır değil tek seferde yazılır; uzak veritabanında belirgin olarak hızlıdır.
+- **Oturum Geçmişi:** skor, Oturum Özeti'yle aynı ad (Tepki skoru), biçim (N/100) ve renklerle gösterilir; skorsuz oturumda "--" yazar.
+- **Katılımcı ekleme:** cinsiyet artık kendiliğinden "Erkek" yazılmaz; seçim zorunludur, "Belirtmek istemiyor" boş kaydedilir.
+- **Üst çubuk:** veri hattı rozeti Kart Testi sayfasında da gerçek durumu gösterir.
+- **Bağımlılıklar:** kullanılmayan `passlib` ve `python-multipart` çıkarıldı, `websockets` eklendi. Arayüze `tsconfig` eklendi (`npm run build` tip denetimi yapar).
+- **Belgeler:** arayüz, backend ve bu README güncel koda göre düzeltildi.
+
+### Denenenler ve denenmeyenler
+
+- **Denendi:** `python baslat.py --sahte-goruntu` ile bütün sistem sahte ESP32 ve sahte görüntüyle uçtan uca çalıştırıldı.
+  - Canlı Ölçüm: katılımcı, kalibrasyon, 8 soru, analiz, özet ve geçmiş.
+  - Kart testi: telefon sayfası, bozuldu işareti, bitiş soruları, sonuç; terminal aracıyla skor eşitliği.
+- **Denenmedi:**
+  - Gerçek ESP32.
+  - Gerçek kamera (mediapipe) ve telefon kamerası.
+  - Supabase.
+
+  Bunlar donanım takılıyken denenmeli.
+
+### Veri hattında bulunan hatalar (düzeltilmedi, veri hattı ekibine bildirilecek)
+
+1. **Windows çökmesi:** `kalite/kart_testi.py`, `nefes_testi.py` ve `gsr_tepki_testi.py` Windows'ta `send_signal(SIGINT)` satırında çöker.
+2. **Varsayılan ayarlar:** `kalite/kart_testi.py`'nin varsayılan ayarları `kart_testi_kararlari.txt` ile uyuşmuyor.
+3. **Puansız kart:** GSR'ı geçersiz olan bir kart hiç puan almıyor.
+4. **ESP32 kodu:** `TESHIS 1` açıkken `#` satırları gönderiliyor, IMU değerleri sahte ve `I` satırı yalnızca ilk açılışta gönderiliyor.
+5. **Erken veri kaybı:** pyserial `socket://` bağlantısında `reset_input_buffer` ilk satırları atıyor. `I` satırı kaybolabiliyor ve bu yüzden `test_baglanti`, `test_hatali_veri` ve `test_uctan_uca` arada bir başarısız oluyor.
