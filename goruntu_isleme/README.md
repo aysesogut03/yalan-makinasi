@@ -100,6 +100,9 @@ Her saniye bir JSON, `ws://<ip>:8001/ws` ve `GET /latest` üzerinden. Ekibin can
     "motion": 0.18,            // baş hareketi (yüz genişliği/sn)
     "head_yaw": 0.07, "head_pitch": 0.02
   },
+  "olaylar": [[1792322522.41, "kirpma"], [1792322522.70, "mikro_ifade"]],
+                               // önceki mesajdan bu yana olan olaylar, kendi zamanlarıyla:
+                               // kirpma | bakis_kacirma | mikro_ifade | dokunma | bas_jesti
   "vision_score": 0.31,        // 0..1; kalibrasyon bitene kadar null
   "score_mode": "expression",  // ağız ve kaş hareketliliği (baz çizgisine göre)
   "features": { "smile_std": 0.012, "furrow_std": 0.006 /* … 15 özelliğin ham değeri */ },
@@ -110,6 +113,8 @@ Her saniye bir JSON, `ws://<ip>:8001/ws` ve `GET /latest` üzerinden. Ekibin can
 ```
 
 `face_detected: false` iken (yüz yok, el yüzü kapatıyor, yan dönük) ölçümler güncellenmez.
+
+**Kart testi için:** `olaylar` olayın oluştuğu anı verir (yukarıdaki sayılar ise 10/30 sn'lik pencerelerden). Backend bunları kart testi boyunca kaydeder ve kart anına göre pencerede sayar (`backend/kart_testi_akisi.py`, önce -2..0 sn, sonra 0..5 sn). Görüntü şimdilik tahmine katılmaz.
 
 **Puanlama için not:** Özellikler 10 sn'lik pencerelerle hesaplanır ve her saniye güncellenir. "Soru sorulduktan sonraki birkaç saniye" analizi için `features` alanı ve `t` birlikte kullanılabilir. Ham kare değeri yayınlanmaz.
 

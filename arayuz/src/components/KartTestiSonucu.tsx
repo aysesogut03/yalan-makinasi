@@ -74,15 +74,16 @@ export const KartTestiSonucu: React.FC<{
         ))}
       </ol>
       <p className="mt-2 text-[11px] text-gray-400">
-        Skor: kartın tepkisinin diğer dört karta göre ne kadar güçlü olduğu (z, GSR %33 + nabız %67). Görüntü işleme sonuca katılmaz.
+        Skor: kartın tepkisinin diğer dört karta göre ne kadar güçlü olduğu (z, GSR %33 + nabız %67). Görüntü işleme sonuca katılmaz (ağırlık 0); aşağıda ayrıca gösterilir.
       </p>
 
-      <div className="mt-4 grid grid-cols-2 gap-3 border-t border-orange-100 pt-4 sm:grid-cols-4">
+      <div className="mt-4 grid grid-cols-2 gap-3 border-t border-orange-100 pt-4 sm:grid-cols-5">
         {[
           ['Yalnız GSR sırası', sonuc.gsr_siralama?.join(', ')],
           ['Yalnız nabız sırası', sonuc.nabiz_siralama?.join(', ')],
           ['3. tur sonunda tahmin', sonuc.tahmin_3tur],
           ['5. tur sonunda tahmin', sonuc.tahmin_5tur],
+          ['Yalnız görüntü sırası (tahmine katılmaz)', sonuc.goruntu_siralama?.join(', ')],
         ].map(([ad, deger]) => (
           <div key={ad}>
             <div className="text-[11px] font-bold text-gray-400">{ad}</div>

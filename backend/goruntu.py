@@ -79,6 +79,7 @@ class GoruntuIstemcisi:
         self._tampon: list[dict] = []
         self._kayitli = 0
         self._kalibrasyon_istegi = False   # kamera hazır olunca kalibrasyon başlatılacak
+        self.dinleyiciler: list = []        # her yeni değer bunlara da verilir (ör. kart testi kaydı)
         self._kilit = threading.Lock()
         self._dur = threading.Event()
         self._is = None
@@ -174,6 +175,11 @@ class GoruntuIstemcisi:
                 if mesaj.get("t") != self._son_t:      # aynı değeri iki kez yazma
                     self._son_t = mesaj.get("t")
                     self._kaydet(mesaj)
+                    for dinleyici in list(self.dinleyiciler):
+                        try:
+                            dinleyici(mesaj)
+                        except Exception as hata:   # bir dinleyicinin hatası okumayı durdurmasın
+                            print("Görüntü dinleyicisi hata verdi:", hata)
             self._dur.wait(OKUMA_ARALIGI)
 
     def _kaydet(self, mesaj: dict):

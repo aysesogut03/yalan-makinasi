@@ -59,9 +59,17 @@ class Sahte:
         features = {k: round(abs(random.gauss(0.5, 0.2)) * (0.02 if k.endswith("_std") else 1), 4)
                     for k in FEATURES}
         features.update(blink_rate=round(self.blink, 1), motion_mean=round(self.motion, 3))
+        # server.py gibi: son saniyedeki olayların kendi zamanları (kart testi pencereleri için)
+        olaylar = sorted([round(t - r(), 3), tur] for tur, olasilik in
+                         (("kirpma", 0.25), ("bakis_kacirma", 0.08), ("mikro_ifade", 0.15)) if r() < olasilik)
+        if touch:
+            olaylar.append([round(t - 0.5, 3), "dokunma"])
+        if gesture:
+            olaylar.append([round(t - 0.5, 3), "bas_jesti"])
         return {
             "tur": "goruntu",
             "t": round(t, 3),
+            "olaylar": sorted(olaylar),
             "vision": {
                 "face_detected": face,
                 "blink_rate": round(self.blink, 1),

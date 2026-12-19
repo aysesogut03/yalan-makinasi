@@ -109,6 +109,62 @@ def olcumleri_kopyala(kaynaklar: list[Path], hedef: Path, bas: float, son: float
     return (hedef / "olcumler.csv").exists()
 
 
+# --- görüntü (kart_testi_kararlari.txt, 8. bölüm): tahmine KATILMAZ (ağırlık 0), gösterilir ve kaydedilir ---
+GORUNTU_ONCE, GORUNTU_SONRA = (-2.0, 0.0), (0.0, 5.0)   # öneri pencereleri; görüntü ekibi kesinleştirecek
+GORUNTU_OLAYLARI = ("kirpma", "bakis_kacirma", "mikro_ifade", "dokunma", "bas_jesti")
+GORUNTU_SUTUNLARI = ["t", "yuz_var", "kalibrasyon", "ifade_skoru", "hareket", "kirpma_dk", "bakis_kacirma", "mikro_ifade"]
+
+
+def goruntu_oku(klasor: Path) -> tuple[list[tuple[float, int, float | None]], list[tuple[float, str]]]:
+    """Test klasöründeki görüntü kaydı: saniyelik seri (t, yüz var mı, hareket) ve olaylar (t, tür)."""
+    seri = [(float(r["t"]), int(r["yuz_var"] or 0), float(r["hareket"]) if r.get("hareket") else None)
+            for r in _csv_oku(klasor / "goruntu.csv") if r.get("t")]
+    olaylar = sorted((float(r["t"]), r["tur"]) for r in _csv_oku(klasor / "goruntu_olaylari.csv") if r.get("t"))
+    return seri, olaylar
+
+
+def goruntu_tepkisi(seri: list, olaylar: list, t: float) -> dict | None:
+    """Kart anına göre görüntü tepkisi: sonra (0..5 sn) ile önce (-2..0 sn) arasındaki saniyedeki olay
+    sayısı farkı (türe göre ve toplam) ve ortalama baş hareketi farkı. İki pencerede de yüz görünmüyorsa None."""
+    def yuzlu(a, b):
+        return [s for s in seri if a <= s[0] - t <= b and s[1]]
+    once, sonra = yuzlu(*GORUNTU_ONCE), yuzlu(*GORUNTU_SONRA)
+    if not once or not sonra:
+        return None
+    sure_once, sure_sonra = GORUNTU_ONCE[1] - GORUNTU_ONCE[0], GORUNTU_SONRA[1] - GORUNTU_SONRA[0]
+
+    def sayi(tur, a, b):
+        return sum(1 for o in olaylar if o[1] == tur and a <= o[0] - t < b)
+    turler = {tur: round(sayi(tur, *GORUNTU_SONRA) / sure_sonra - sayi(tur, *GORUNTU_ONCE) / sure_once, 3)
+              for tur in GORUNTU_OLAYLARI}
+    hareket_once = [s[2] for s in once if s[2] is not None]
+    hareket_sonra = [s[2] for s in sonra if s[2] is not None]
+    hareket = (round(st.mean(hareket_sonra) - st.mean(hareket_once), 4)
+               if hareket_once and hareket_sonra else None)
+    return {"olay": round(sum(turler.values()), 3), "hareket": hareket, "turler": turler}
+
+
+def goruntu_kartlari(klasor: Path) -> list[dict]:
+    """Her kartın sayılan gösterimlerindeki görüntü tepkisinin ortalaması, toplam olay farkına göre sıralı."""
+    seri, olaylar = goruntu_oku(klasor)
+    if not seri:
+        return []
+    kartlar: dict[str, list[dict]] = {}
+    for g in klasor_gosterimleri(klasor):
+        if g["sira"] and not g["iptal"]:
+            tepki = goruntu_tepkisi(seri, olaylar, g["t"])
+            kartlar.setdefault(g["kart"], [])
+            if tepki:
+                kartlar[g["kart"]].append(tepki)
+    sonuc = []
+    for kart, tepkiler in kartlar.items():
+        hareketler = [t["hareket"] for t in tepkiler if t["hareket"] is not None]
+        sonuc.append({"kart": kart, "gosterim": len(tepkiler),
+                      "olay": round(st.mean(t["olay"] for t in tepkiler), 3) if tepkiler else None,
+                      "hareket": round(st.mean(hareketler), 4) if hareketler else None})
+    return sorted(sonuc, key=lambda k: (k["olay"] is None, -(k["olay"] or 0)))
+
+
 def guven(fark: float | None) -> str | None:
     """1. ve 2. kartın skor farkına göre güven (5. bölüm; yüzdeler veri setlerinden, 5 tur için)."""
     if fark is None:
@@ -147,6 +203,9 @@ def degerlendir(klasor: Path, gizli: str | None = None) -> tuple[dict, dict]:
         "gizli_sira": None, "dogru": None, "gsr_sira": None, "nabiz_sira": None,
     }
     sonuc["nabiz_kalitesi"], sonuc["gsr_kalitesi"] = kd.kalite_ozeti(klasor)
+    # Görüntü: yalnızca gösterilir, tahmine ve skorlara girmez (ağırlık 0)
+    sonuc["goruntu_kartlar"] = goruntu_kartlari(klasor)
+    sonuc["goruntu_siralama"] = [k["kart"] for k in sonuc["goruntu_kartlar"] if k["olay"] is not None]
     if gizli:
         satir = kd.ozet(klasor, gizli)      # terminal aracının sonuç tablosuna yazdığı satırın aynısı
         sonuc["gizli_sira"] = satir["model_sira"] or None
@@ -162,7 +221,7 @@ class KartTesti:
     parçacığında yürür; arayüz başlat / ön kontrol kararı / bozuldu / bitir ile yönlendirir."""
 
     def __init__(self, vt, kisi_kodu: str, degisiklik: dict | None = None, ekran_kapisi: int = VARSAYILAN_KAPI,
-                 tohum: int | None = None):
+                 tohum: int | None = None, goruntu=None, kamera=None):
         kisi_kodu = (kisi_kodu or "").strip().upper()
         if not KISI_KODU.match(kisi_kodu):
             raise ValueError("kişi kodu K1, K2… biçiminde olmalı (isim yazılmaz)")
@@ -198,6 +257,10 @@ class KartTesti:
         self._basla = threading.Event()
         self._karar: str | None = None
         self._karar_geldi = threading.Event()
+        self.goruntu, self.kamera = goruntu, kamera     # backend'in görüntü istemcisi ve kamera süreci
+        self._kamerayi_biz_actik = False
+        self._goruntu_dosyalari = None
+        self._goruntu_sayisi = 0
 
         self.ekran = Ekran(ekran_kapisi, bildir=lambda m: self._uyar(m.strip()))
         try:
@@ -212,6 +275,7 @@ class KartTesti:
         except Exception:
             self.ekran.kapat()
             raise
+        self._goruntu_kaydina_basla()
         self._is = threading.Thread(target=self._calistir, name="kart-testi", daemon=True)
         self._is.start()
 
@@ -274,7 +338,11 @@ class KartTesti:
                 "sayilan": self.sayilan, "kalan_sn": kalan, "ayar": self.ayar,
                 "telefon_adresleri": self.ekran.adresler() if self.durum not in ("bitti", "iptal", "hata") else [],
                 "telefon_bagli": self.ekran.bagli_mi() if self.durum not in ("bitti", "iptal", "hata") else False,
-                "veri_var": self._veri_var, "sinyal": self._sinyal if self._veri_var else {}, "on_kontrol": self.on_kontrol_sonucu, "uyarilar": list(self.uyarilar),
+                "veri_var": self._veri_var, "sinyal": self._sinyal if self._veri_var else {},
+                "goruntu": None if self.goruntu is None else {
+                    "bagli": self.goruntu.bagli and self._goruntu_dosyalari is not None,
+                    "yuz_var": bool(((self.goruntu.son or {}).get("vision") or {}).get("face_detected")),
+                    "kaydedilen": self._goruntu_sayisi}, "on_kontrol": self.on_kontrol_sonucu, "uyarilar": list(self.uyarilar),
                 "gosterimler": [{**k, "kart": kart} for k, kart in zip(self.kayitlar, self._kartlar)],
                 "olaylar": list(self.olaylar), "sonuc": self.sonuc, "hata": self.hata,
             }
@@ -351,6 +419,7 @@ class KartTesti:
             self._olay("hata", self.hata)
             self._sonlandir("iptal", None, durum="hata")
         finally:
+            self._goruntu_kaydini_bitir()
             time.sleep(0.5)          # son yazı ekrana ulaşsın
             if self.durum in ("bitis", "bitti", "iptal", "hata", "degerlendiriliyor"):
                 self.ekran.kapat()
@@ -373,6 +442,8 @@ class KartTesti:
         # Kalibrasyon ve sensör ön kontrolü (3. bölüm)
         self._durum("kalibrasyon")
         self._olay("kalibrasyon")
+        if self.goruntu is not None:
+            self.goruntu.kalibrasyon_iste()     # görüntünün yüz baz çizgisi de bu sakin bölümde alınır
         ekran.arti("Sakin otur, ekrana bak. Birazdan başlıyor.")
         self._bekle(ayar["kalibrasyon_sn"], "kalibrasyon")
         self._olay("on_kontrol")
@@ -459,6 +530,51 @@ class KartTesti:
         }
         kt.ayarlari_yaz(self.klasor, self.json_ayar)
 
+    # --- görüntü kaydı: test açıldığı andan sonuna kadar, test klasörüne ---
+    def _goruntu_kaydina_basla(self) -> None:
+        if self.goruntu is None:
+            return
+        if self.kamera is not None:
+            acilis = self.kamera.ac()
+            self._kamerayi_biz_actik = acilis.get("durum") == "aciliyor"
+            if acilis.get("durum") == "acilamadi":
+                self._uyar(f"Kamera açılamadı; görüntü kaydedilmeyecek: {acilis.get('hata')}")
+        seri = open(self.klasor / "goruntu.csv", "w", newline="", encoding="utf-8")
+        olay = open(self.klasor / "goruntu_olaylari.csv", "w", newline="", encoding="utf-8")
+        self._goruntu_dosyalari = (seri, olay, csv.writer(seri), csv.writer(olay))
+        self._goruntu_dosyalari[2].writerow(GORUNTU_SUTUNLARI)
+        self._goruntu_dosyalari[3].writerow(["t", "tur"])
+        self.goruntu.dinleyiciler.append(self._goruntu_geldi)
+
+    def _goruntu_geldi(self, mesaj: dict) -> None:
+        v = mesaj.get("vision") or {}
+        with self._kilit:
+            if self._goruntu_dosyalari is None:
+                return
+            seri, olay, yaz_seri, yaz_olay = self._goruntu_dosyalari
+            yaz_seri.writerow([f"{mesaj['t']:.3f}", int(bool(v.get("face_detected"))), int(bool(mesaj.get("calibrating"))),
+                               mesaj.get("vision_score"), v.get("motion"), v.get("blink_rate"),
+                               v.get("gaze_away"), v.get("au_events")])
+            for t, tur in mesaj.get("olaylar") or []:
+                if tur in GORUNTU_OLAYLARI:
+                    yaz_olay.writerow([f"{t:.3f}", tur])
+            seri.flush()
+            olay.flush()
+            self._goruntu_sayisi += 1
+
+    def _goruntu_kaydini_bitir(self) -> None:
+        if self.goruntu is None:
+            return
+        if self._goruntu_geldi in self.goruntu.dinleyiciler:
+            self.goruntu.dinleyiciler.remove(self._goruntu_geldi)
+        with self._kilit:
+            dosyalar, self._goruntu_dosyalari = self._goruntu_dosyalari, None
+        if dosyalar:
+            dosyalar[0].close()
+            dosyalar[1].close()
+        if self._kamerayi_biz_actik and self.kamera is not None:
+            self.kamera.kapat()
+
     def _sonlandir(self, vt_durum: str, gizli: str | None, durum: str | None = None) -> None:
         """Ölçümleri test klasörüne kopyalar, (bitti ise) değerlendirir ve veri tabanına yazar."""
         sonuc, tepkiler = None, {}
@@ -516,7 +632,8 @@ def klasor_gosterimleri(klasor: Path) -> list[dict]:
     return gosterimler
 
 
-def sinyal(klasorler: list[Path], gosterimler: list[dict], bas: float, son: float) -> dict:
+def sinyal(klasorler: list[Path], gosterimler: list[dict], bas: float, son: float,
+           goruntu_klasoru: Path | None = None) -> dict:
     """Testin tamamının GSR ve nabız serisi (GSR saniyede 5 nokta) ve her gösterimin kart penceresi.
     Grafikler içindir; tahmin her zaman ham kayıttan kalite.kart_degerlendir ile hesaplanır."""
     gsr_t, gsr_v, atimlar = [], [], []
@@ -542,6 +659,7 @@ def sinyal(klasorler: list[Path], gosterimler: list[dict], bas: float, son: floa
         i = bisect.bisect_right(nabiz_t, t) - 1
         return round(nabiz_v[i], 1) if i >= 0 and t - nabiz_t[i] <= NABIZ_TUTMA_SN else None
 
+    g_seri, g_olaylar = goruntu_oku(goruntu_klasoru) if goruntu_klasoru else ([], [])
     pencereler = []
     for g in gosterimler:
         t = g["t"]
@@ -552,6 +670,9 @@ def sinyal(klasorler: list[Path], gosterimler: list[dict], bas: float, son: floa
             "gsr_tepki": kd.gsr_tepkisi(gsr_t, gsr_v, t) if hazir else None,
             "nabiz_tepki": kd.nabiz_tepkisi(nabiz_t, nabiz_v, t) if hazir else None,
             "gsr": gsr, "nabiz": [nabiz_degeri(t + x) for x in izgara],
+            # Görüntü (tahmine girmez): penceredeki olaylar kart anına göre ve tepki
+            "goruntu_olaylari": [[round(o[0] - t, 2), o[1]] for o in g_olaylar if PENCERE[0] <= o[0] - t <= PENCERE[1]],
+            "goruntu_tepki": goruntu_tepkisi(g_seri, g_olaylar, t) if hazir and g_seri else None,
         })
     return {
         "bas": bas,
@@ -559,7 +680,10 @@ def sinyal(klasorler: list[Path], gosterimler: list[dict], bas: float, son: floa
         "nabiz": [[round(t - bas, 2), round(b, 1)] for t, b in zip(nabiz_t, nabiz_v)],
         "izgara": izgara,
         "pencereler": {"gsr_once": kd.GSR_ONCE, "gsr_sonra": kd.GSR_SONRA,
-                       "nabiz_once": kd.NABIZ_ONCE, "nabiz_sonra": kd.NABIZ_SONRA},
+                       "nabiz_once": kd.NABIZ_ONCE, "nabiz_sonra": kd.NABIZ_SONRA,
+                       "goruntu_once": GORUNTU_ONCE, "goruntu_sonra": GORUNTU_SONRA},
+        "goruntu": {"seri": [[round(t - bas, 2), y, h] for t, y, h in g_seri if t >= bas],
+                    "olaylar": [[round(t - bas, 2), tur] for t, tur in g_olaylar if t >= bas]},
         "gosterimler": pencereler,
     }
 
@@ -574,7 +698,7 @@ def test_sinyali(kayit_id: str) -> dict | None:
                             "tampon": int(k["secenek"] == "tampon"), "iptal": int(k["iptal"])}
                            for no, (k, kart) in enumerate(zip(test.kayitlar, test._kartlar), start=1)]
             klasorler = list(test.canli_klasorler)
-        return sinyal(klasorler, gosterimler, test.baslangic, time.time())
+        return sinyal(klasorler, gosterimler, test.baslangic, time.time(), test.klasor)
     klasor = TEST_DIZINI / kayit_id
     if not (klasor / "olcumler.csv").exists():
         return None
@@ -585,7 +709,7 @@ def test_sinyali(kayit_id: str) -> dict | None:
         bas = json.loads((klasor / "kart_testi.json").read_text(encoding="utf-8")).get("baslangic", bas)
     except (OSError, ValueError):
         pass
-    return sinyal([klasor], gosterimler, bas, son)
+    return sinyal([klasor], gosterimler, bas, son, klasor)
 
 
 def yeniden_degerlendir(vt, kayit_id: str, gizli: str | None) -> dict:

@@ -66,6 +66,9 @@ export interface KartTestiSonucu {
   nabiz_sira: number | null;
   nabiz_kalitesi: string | null;
   gsr_kalitesi: string | null;
+  // Görüntü: yalnızca gösterilir, tahmine girmez (ağırlık 0)
+  goruntu_kartlar?: { kart: string; gosterim: number; olay: number | null; hareket: number | null }[];
+  goruntu_siralama?: string[];
 }
 
 export interface CanliSinyal {
@@ -98,6 +101,7 @@ export interface EtkinKartTesti {
   telefon_bagli: boolean;
   veri_var: boolean;
   sinyal: CanliSinyal;
+  goruntu: { bagli: boolean; yuz_var: boolean; kaydedilen: number } | null;
   on_kontrol: OnKontrol | null;
   uyarilar: string[];
   gosterimler: KartGosterimi[];
@@ -126,12 +130,22 @@ export interface KayitliKartTesti {
   sonuc?: KartTestiSonucu | null;
 }
 
+export type GoruntuOlayi = 'kirpma' | 'bakis_kacirma' | 'mikro_ifade' | 'dokunma' | 'bas_jesti';
+
+export interface GoruntuTepkisi {
+  olay: number;             // sonra - önce, saniyedeki olay sayısı farkı (toplam)
+  hareket: number | null;   // ortalama baş hareketi farkı
+  turler: Record<GoruntuOlayi, number>;
+}
+
 export interface PencereGosterimi extends KartGosterimi {
   hazir: boolean;
   gsr_tepki: number | null;
   nabiz_tepki: number | null;
   gsr: (number | null)[];
   nabiz: (number | null)[];
+  goruntu_olaylari: [number, GoruntuOlayi][];   // kart anına göre sn
+  goruntu_tepki: GoruntuTepkisi | null;
 }
 
 export interface KartSinyali {
@@ -139,7 +153,11 @@ export interface KartSinyali {
   gsr: [number, number][];      // [oturum başından sn, mV]
   nabiz: [number, number][];    // [sn, BPM]
   izgara: number[];             // kart anına göre sn (-6 … +9)
-  pencereler: { gsr_once: [number, number]; gsr_sonra: [number, number]; nabiz_once: [number, number]; nabiz_sonra: [number, number] };
+  pencereler: {
+    gsr_once: [number, number]; gsr_sonra: [number, number]; nabiz_once: [number, number]; nabiz_sonra: [number, number];
+    goruntu_once: [number, number]; goruntu_sonra: [number, number];
+  };
+  goruntu: { seri: [number, number, number | null][]; olaylar: [number, GoruntuOlayi][] };   // [sn, yüz var, hareket]
   gosterimler: PencereGosterimi[];
 }
 
@@ -208,4 +226,12 @@ export const GUVEN_ETIKET: Record<string, { ad: string; renk: string; yuzde: str
   dusuk: { ad: 'Düşük', renk: 'bg-gray-100 text-gray-600', yuzde: '~%48' },
   orta: { ad: 'Orta', renk: 'bg-amber-100 text-amber-800', yuzde: '~%70' },
   yuksek: { ad: 'Yüksek', renk: 'bg-emerald-100 text-emerald-800', yuzde: '~%91' },
+};
+
+export const GORUNTU_OLAY: Record<GoruntuOlayi, { ad: string; renk: string }> = {
+  kirpma: { ad: 'Göz kırpma', renk: '#64748b' },
+  bakis_kacirma: { ad: 'Bakış kaçırma', renk: '#0ea5e9' },
+  mikro_ifade: { ad: 'Kaş hareketi', renk: '#a855f7' },
+  dokunma: { ad: 'Yüze dokunma', renk: '#f59e0b' },
+  bas_jesti: { ad: 'Baş jesti', renk: '#10b981' },
 };

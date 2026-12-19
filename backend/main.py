@@ -648,7 +648,8 @@ def kart_testi_varsayilan():
 @app.post("/api/kart-testi")
 def kart_testi_ac(istek: KartTestiAc):
     try:
-        return kart_testi_akisi.yeni_test(vt, istek.kisi_kodu, istek.degisiklik).ozet()
+        return kart_testi_akisi.yeni_test(vt, istek.kisi_kodu, istek.degisiklik,
+                                          goruntu=goruntu_istemcisi, kamera=kamera).ozet()
     except OSError as h:
         raise HTTPException(status_code=409, detail=f"Telefon ekranı sunucusu açılamadı (8770 kapısı dolu olabilir): {h}")
     except ValueError as h:

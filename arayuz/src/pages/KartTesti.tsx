@@ -73,6 +73,11 @@ const BaglantiDurumu: React.FC<{ test: EtkinKartTesti }> = ({ test }) => {
             : 'Nabız alınıyor'}
         </Rozet>
       )}
+      {test.goruntu && (
+        <Rozet iyi={test.goruntu.bagli && test.goruntu.yuz_var}>
+          {!test.goruntu.bagli ? 'Kamera bağlı değil (görüntü kaydedilmiyor)' : test.goruntu.yuz_var ? 'Kamera: yüz görünüyor' : 'Kamera: yüz görünmüyor'}
+        </Rozet>
+      )}
     </div>
   );
 };
@@ -360,7 +365,7 @@ const Grafikler: React.FC<{ sinyal: KartSinyali | null; olaylar: KartOlayi[]; ka
         <h3 className="text-base font-bold text-brand-navy">Tüm test</h3>
         <span className="flex items-center gap-1 text-[11px] text-gray-500"><span className="h-0.5 w-4 bg-[#4F8CFF]" /> GSR (mV, düşüş = terleme)</span>
         <span className="flex items-center gap-1 text-[11px] text-gray-500"><span className="h-0.5 w-4 bg-[#FB7C45]" /> Nabız (BPM)</span>
-        <span className="text-[11px] text-gray-400">Kesikli: kart anı (T = tampon, gri = sayılmaz) · kırmızı: kesilme</span>
+        <span className="text-[11px] text-gray-400">Kesikli: kart anı (T = tampon, gri = sayılmaz) · kırmızı: kesilme · alt bant: görüntü olayları (gri = yüz yok)</span>
       </div>
       {sinyal ? <KartTestiGrafigi sinyal={sinyal} olaylar={olaylar} /> : (
         <p className="text-xs text-gray-400">Ölçüm dosyaları bu bilgisayarda olmadığı için grafik gösterilemiyor.</p>

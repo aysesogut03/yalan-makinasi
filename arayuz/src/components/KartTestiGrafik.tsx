@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
-import type { KartOlayi, KartSinyali, PencereGosterimi } from '../services/kartTesti';
+import { GORUNTU_OLAY } from '../services/kartTesti';
+import type { GoruntuOlayi, KartOlayi, KartSinyali, PencereGosterimi } from '../services/kartTesti';
 
 // Kart testi grafikleri (Oturum Özeti'ndeki SinyalGrafigi ile aynı çizim dili). Yalnızca gösterim
 // içindir: tahmin her zaman backend'de veri hattının koduyla hesaplanır.
@@ -33,8 +34,12 @@ const KESILME: Record<string, string> = {
 
 // --- Testin tamamı: GSR + nabız, kart anları kesikli çizgi, aşamalar ve kesilmeler ---
 export const KartTestiGrafigi: React.FC<{ sinyal: KartSinyali; olaylar: KartOlayi[] }> = ({ sinyal, olaylar }) => {
-  const W = 900, H = 260, PL = 48, PR = 44, PT = 30, PB = 28;
+  const W = 900, PL = 48, PR = 44, PT = 30, PB = 28;
   const { bas } = sinyal;
+  // Görüntü bandı (tahmine girmez): grafiğin altında olay işaretleri, yüzün görünmediği anlar gri
+  const gSeri = sinyal.goruntu?.seri ?? [];
+  const BANT = gSeri.length ? 30 : 0;
+  const H = 260 + BANT, ALT = 260 - PB;
   // Test açılmadan önceki pay (backend 30 sn ekler) çizilmez
   const gsr = sinyal.gsr.filter((p) => p[0] >= 0);
   const nabiz = sinyal.nabiz.filter((p) => p[0] >= 0);
@@ -44,8 +49,8 @@ export const KartTestiGrafigi: React.FC<{ sinyal: KartSinyali; olaylar: KartOlay
   const x = (t: number) => PL + (t / tMax) * (W - PL - PR);
   const g = olcek(gsr.map((p) => p[1]));
   const n = olcek(nabiz.map((p) => p[1]));
-  const yG = (v: number) => PT + (1 - (v - g.min) / (g.max - g.min)) * (H - PT - PB);
-  const yN = (v: number) => PT + (1 - (v - n.min) / (n.max - n.min)) * (H - PT - PB);
+  const yG = (v: number) => PT + (1 - (v - g.min) / (g.max - g.min)) * (ALT - PT);
+  const yN = (v: number) => PT + (1 - (v - n.min) / (n.max - n.min)) * (ALT - PT);
   const adim = tMax > 600 ? 120 : tMax > 240 ? 60 : 30;
   const isaretler = Array.from({ length: Math.floor(tMax / adim) + 1 }, (_, i) => i * adim);
 
@@ -63,7 +68,7 @@ export const KartTestiGrafigi: React.FC<{ sinyal: KartSinyali; olaylar: KartOlay
     <svg viewBox={`0 0 ${W} ${H}`} className="h-auto w-full" role="img" aria-label="Kart testi GSR ve nabız grafiği">
       {isaretler.map((t) => (
         <g key={t}>
-          <line x1={x(t)} x2={x(t)} y1={PT} y2={H - PB} stroke="rgba(148,163,184,0.15)" />
+          <line x1={x(t)} x2={x(t)} y1={PT} y2={ALT} stroke="rgba(148,163,184,0.15)" />
           <text x={x(t)} y={H - 8} textAnchor="middle" fontSize="11" fill="#94a3b8">{zaman(t)}</text>
         </g>
       ))}
@@ -75,7 +80,7 @@ export const KartTestiGrafigi: React.FC<{ sinyal: KartSinyali; olaylar: KartOlay
       ))}
       {asamalar.map((o, i) => (
         <g key={`a${i}`}>
-          <line x1={x(o.x)} x2={x(o.x)} y1={PT - 12} y2={H - PB} stroke="#131B31" strokeWidth="1" opacity="0.35" />
+          <line x1={x(o.x)} x2={x(o.x)} y1={PT - 12} y2={ALT} stroke="#131B31" strokeWidth="1" opacity="0.35" />
           {o.yazili && <text x={x(o.x) + 3} y={PT - 4} fontSize="10" fontWeight="700" fill="#131B31" opacity="0.6">{ASAMA[o.tur](o.ayrinti)}</text>}
         </g>
       ))}
@@ -84,8 +89,8 @@ export const KartTestiGrafigi: React.FC<{ sinyal: KartSinyali; olaylar: KartOlay
         const renk = sayilan ? '#EE6C4D' : '#94a3b8';
         return (
           <g key={i}>
-            {sayilan && <rect x={x(k.x + 1)} width={Math.max(1, x(k.x + 6) - x(k.x + 1))} y={PT} height={H - PT - PB} fill={renk} opacity={0.08} />}
-            <line x1={x(k.x)} x2={x(k.x)} y1={PT} y2={H - PB} stroke={renk} strokeWidth="1.3" strokeDasharray="4 3" />
+            {sayilan && <rect x={x(k.x + 1)} width={Math.max(1, x(k.x + 6) - x(k.x + 1))} y={PT} height={ALT - PT} fill={renk} opacity={0.08} />}
+            <line x1={x(k.x)} x2={x(k.x)} y1={PT} y2={ALT} stroke={renk} strokeWidth="1.3" strokeDasharray="4 3" />
             <text x={x(k.x) + 2} y={PT + 11} fontSize="10" fontWeight="700" fill={renk}>{k.sira > 0 ? k.sira : 'T'}</text>
           </g>
         );
@@ -93,10 +98,22 @@ export const KartTestiGrafigi: React.FC<{ sinyal: KartSinyali; olaylar: KartOlay
       {olay.filter((o) => KESILME[o.tur]).map((o, i) => (
         <g key={`k${i}`}>
           <title>{KESILME[o.tur]}</title>
-          <line x1={x(o.x)} x2={x(o.x)} y1={PT} y2={H - PB} stroke="#e11d48" strokeWidth="1.5" />
+          <line x1={x(o.x)} x2={x(o.x)} y1={PT} y2={ALT} stroke="#e11d48" strokeWidth="1.5" />
           <circle cx={x(o.x)} cy={PT} r="4" fill="#e11d48" />
         </g>
       ))}
+      {BANT > 0 && (
+        <g>
+          <text x={PL - 6} y={ALT + 19} textAnchor="end" fontSize="10" fill="#94a3b8">Görüntü</text>
+          <rect x={PL} width={W - PL - PR} y={ALT + 8} height={16} rx="3" fill="#f8fafc" />
+          {gSeri.filter((p) => !p[1] && p[0] <= tMax).map((p, i) => (
+            <rect key={`y${i}`} x={x(p[0])} width={Math.max(1, x(1) - x(0))} y={ALT + 8} height={16} fill="#cbd5e1" />
+          ))}
+          {(sinyal.goruntu?.olaylar ?? []).filter((o) => o[0] <= tMax).map((o, i) => (
+            <line key={`g${i}`} x1={x(o[0])} x2={x(o[0])} y1={ALT + 10} y2={ALT + 22} stroke={GORUNTU_OLAY[o[1]]?.renk ?? '#94a3b8'} strokeWidth="1.5" />
+          ))}
+        </g>
+      )}
       <path d={yol(gsr.map((p) => [x(p[0]), yG(p[1])]))} fill="none" stroke={GSR} strokeWidth="1.8" />
       {nabiz.length > 1 && (
         <path d={yol(nabiz.map((p) => [x(p[0]), yN(p[1])]))} fill="none" stroke={NABIZ} strokeWidth="1.4" opacity="0.8" />
@@ -158,6 +175,42 @@ const Pencere: React.FC<{
   );
 };
 
+// --- Görüntü olayları penceresi (tahmine girmez): her satırda kart anına göre olay işaretleri ---
+type GoruntuSatiri = { ad: string; renk: string; olaylar: [number, GoruntuOlayi][]; gosterim: number; deger: string };
+
+const GoruntuPenceresi: React.FC<{ izgara: number[]; once: [number, number]; sonra: [number, number]; satirlar: GoruntuSatiri[] }> = ({ izgara, once, sonra, satirlar }) => {
+  const W = 900, PL = 90, PR = 190, SATIR = 22, PT = 6, PB = 24;
+  const H = PT + satirlar.length * SATIR + PB;
+  const t0 = izgara[0], t1 = izgara[izgara.length - 1];
+  const x = (t: number) => PL + ((t - t0) / (t1 - t0)) * (W - PL - PR);
+  return (
+    <svg viewBox={`0 0 ${W} ${H}`} className="h-auto w-full" role="img" aria-label="Görüntü olayları kart penceresi">
+      <rect x={x(once[0])} width={x(once[1]) - x(once[0])} y={PT} height={H - PT - PB} fill="#94a3b8" opacity="0.12" />
+      <rect x={x(sonra[0])} width={x(sonra[1]) - x(sonra[0])} y={PT} height={H - PT - PB} fill="#a855f7" opacity="0.10" />
+      {[-6, -3, 0, 3, 6, 9].filter((t) => t >= t0 && t <= t1).map((t) => (
+        <text key={t} x={x(t)} y={H - 8} textAnchor="middle" fontSize="11" fill="#94a3b8">{t > 0 ? `+${t}` : t} sn</text>
+      ))}
+      <line x1={x(0)} x2={x(0)} y1={PT} y2={H - PB} stroke="#131B31" strokeWidth="1.2" strokeDasharray="4 3" />
+      {satirlar.map((r, i) => {
+        const y = PT + i * SATIR;
+        return (
+          <g key={r.ad}>
+            <text x={PL - 8} y={y + 15} textAnchor="end" fontSize="11" fontWeight="700" fill={r.renk} style={{ textTransform: 'capitalize' }}>{r.ad}</text>
+            <line x1={PL} x2={W - PR} y1={y + SATIR - 1} y2={y + SATIR - 1} stroke="rgba(148,163,184,0.15)" />
+            {r.olaylar.map((o, j) => (
+              <line key={j} x1={x(o[0])} x2={x(o[0])} y1={y + 4} y2={y + SATIR - 4} stroke={GORUNTU_OLAY[o[1]]?.renk ?? '#94a3b8'}
+                    strokeWidth="2" opacity={r.gosterim > 1 ? 0.6 : 1} />
+            ))}
+            <text x={W - PR + 10} y={y + 15} fontSize="11" fill="#64748b">{r.deger}</text>
+          </g>
+        );
+      })}
+    </svg>
+  );
+};
+
+const isaretli = (v: number | null | undefined, b: number) => (v == null ? '--' : `${v > 0 ? '+' : ''}${v.toFixed(b)}`);
+
 // --- Kart pencereleri: kart anı (0) çevresinde -6…+9 sn. Tek gösterim ya da beş kartın ortalaması ---
 type Egri = { kart: string; renk: string; kalin: boolean; deger: (number | null)[] };
 
@@ -172,6 +225,18 @@ export const KartPencereleri: React.FC<{ sinyal: KartSinyali; kartlar: string[];
     (tek ? [{ kart: tek.kart, liste: [tek] }] : kartlar.map((kart) => ({ kart, liste: sayilan.filter((g) => g.kart === kart) })))
       .map(({ kart, liste }) => ({ kart, renk: renk(kart), kalin: kart === tahmin || !!tek, deger: ortalamaEgri(liste, alan, izgara, once) }))
       .filter((e) => e.deger) as Egri[];
+
+  const goruntuVar = (sinyal.goruntu?.seri.length ?? 0) > 0;
+  const goruntuSatirlari: GoruntuSatiri[] = tek
+    ? [{ ad: tek.kart, renk: renk(tek.kart), olaylar: tek.goruntu_olaylari ?? [], gosterim: 1,
+         deger: tek.goruntu_tepki ? `olay ${isaretli(tek.goruntu_tepki.olay, 2)}/sn · hareket ${isaretli(tek.goruntu_tepki.hareket, 3)}` : 'yüz görünmedi' }]
+    : kartlar.map((kart) => {
+        const liste = sayilan.filter((g) => g.kart === kart);
+        const tepkiler = liste.map((g) => g.goruntu_tepki).filter(Boolean) as NonNullable<PencereGosterimi['goruntu_tepki']>[];
+        const ort = tepkiler.length ? tepkiler.reduce((a, t) => a + t.olay, 0) / tepkiler.length : null;
+        return { ad: kart, renk: renk(kart), olaylar: liste.flatMap((g) => g.goruntu_olaylari ?? []), gosterim: liste.length,
+                 deger: ort == null ? 'yüz görünmedi' : `ort. olay ${isaretli(ort, 2)}/sn (${tepkiler.length})` };
+      });
 
   if (!hazirlar.length) return <p className="text-xs text-gray-400">Henüz penceresi tamamlanan kart gösterimi yok (kart anından 9 sn sonra hazır olur).</p>;
 
@@ -210,6 +275,22 @@ export const KartPencereleri: React.FC<{ sinyal: KartSinyali; kartlar: string[];
         <Pencere baslik="Nabız değişimi" birim="BPM" renk={NABIZ} izgara={izgara}
                  once={p.nabiz_once} sonra={p.nabiz_sonra} egriler={egriler('nabiz', p.nabiz_once)} />
       </div>
+      {goruntuVar && (
+        <div className="mt-5">
+          <div className="mb-1 flex flex-wrap items-center gap-x-4 gap-y-1">
+            <span className="text-[11px] font-bold uppercase tracking-wider text-gray-400">Görüntü olayları <span className="normal-case">(tahmine katılmaz)</span></span>
+            {(Object.keys(GORUNTU_OLAY) as GoruntuOlayi[]).map((k) => (
+              <span key={k} className="flex items-center gap-1 text-[11px] text-gray-500">
+                <span className="h-3 w-0.5" style={{ background: GORUNTU_OLAY[k].renk }} /> {GORUNTU_OLAY[k].ad}
+              </span>
+            ))}
+          </div>
+          <GoruntuPenceresi izgara={izgara} once={p.goruntu_once} sonra={p.goruntu_sonra} satirlar={goruntuSatirlari} />
+          <p className="text-[11px] text-gray-400">
+            Tepki: sonraki {p.goruntu_sonra[1]} sn'de saniyedeki olay sayısı eksi önceki {-p.goruntu_once[0]} sn'dekinin. Pencereyi görüntü ekibi kesinleştirecek.
+          </p>
+        </div>
+      )}
     </div>
   );
 };

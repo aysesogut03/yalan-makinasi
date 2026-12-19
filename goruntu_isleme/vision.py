@@ -122,6 +122,7 @@ class VisionAnalyzer:
             min_detection_confidence=0.5, min_tracking_confidence=0.5)
         self.mirrored = True            # server ayarlar; sağ/sol etiketini etkiler
         self.t0 = time.time()
+        self.son_snapshot = 0.0         # olaylar: bir önceki snapshot'tan bu yana olanlar
         self.fps = 0.0
         # yüze dokunma
         self.last = None                # (noktalar, yüz genişliği, zaman) güvenilir son yüz
@@ -463,9 +464,19 @@ class VisionAnalyzer:
             self.smooth = score if self.smooth is None else \
                 (1 - a) * self.smooth + a * score
             score = round(self.smooth, 3)
+        # Kart testi için olayların kendi zamanları (kart anına göre pencere: kart_testi_kararlari.txt,
+        # 8. bölüm). Yukarıdaki sayılar 10/30 sn'lik pencerelerden; bunlar ise olayın oluştuğu an.
+        olaylar = sorted(
+            [[round(b, 3), "kirpma"] for b in self.blinks if b > self.son_snapshot]
+            + [[round(a, 3), "bakis_kacirma"] for a in self.away_events if a > self.son_snapshot]
+            + [[round(e[0], 3), "mikro_ifade"] for e in self.micro_events if e[0] > self.son_snapshot]
+            + [[round(e[0], 3), "dokunma"] for e in self.touch_events if e[0] > self.son_snapshot]
+            + [[round(e[0], 3), "bas_jesti"] for e in self.head_events if e[0] > self.son_snapshot])
+        self.son_snapshot = t
         return {
             "t": t,
             "vision": vision,
+            "olaylar": olaylar,
             "vision_score": score,
             "score_mode": "model" if self.model else "expression",
             "features": {k: round(float(v), 4) for k, v in zip(FEATURES, feats)},
