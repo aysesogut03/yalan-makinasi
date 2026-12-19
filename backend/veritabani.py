@@ -279,6 +279,17 @@ class _Baglanti:
             sql = sql.replace("?", "%s")
         return self.ham.execute(sql, degerler)
 
+    def toplu_calistir(self, sql: str, satirlar: list) -> None:
+        """Aynı komutu birçok satır için tek seferde çalıştırır (uzak veritabanında satır başına
+        ayrı gidiş-dönüş olmasın)."""
+        if not satirlar:
+            return
+        if self.pg:
+            with self.ham.cursor() as imlec:
+                imlec.executemany(sql.replace("?", "%s"), satirlar)
+        else:
+            self.ham.executemany(sql, satirlar)
+
     def bir(self, sql: str, degerler=()):
         satir = self.calistir(sql, degerler).fetchone()
         return dict(satir) if satir is not None else None
@@ -519,9 +530,8 @@ def goruntu_ekle(oturum_id: int, satirlar: list[dict]) -> int:
     sutunlar = ", ".join(("oturum_id",) + GORUNTU_ALANLARI)
     yer = ", ".join("?" * (len(GORUNTU_ALANLARI) + 1))
     with baglan() as db:
-        for satir in satirlar:
-            db.calistir(f"INSERT INTO goruntu_olcumleri ({sutunlar}) VALUES ({yer})",
-                        (oturum_id, *(satir.get(a) for a in GORUNTU_ALANLARI)))
+        db.toplu_calistir(f"INSERT INTO goruntu_olcumleri ({sutunlar}) VALUES ({yer})",
+                          [(oturum_id, *(satir.get(a) for a in GORUNTU_ALANLARI)) for satir in satirlar])
     return len(satirlar)
 
 
@@ -614,17 +624,14 @@ def kart_testi_kaydet(kayit_id: str, *, durum: str, on_kontrol: dict | None, ekr
              json.dumps(ekran, ensure_ascii=False) if ekran is not None else None, gizli_kart, test_id),
         )
         db.calistir("DELETE FROM kart_gosterimleri WHERE test_id = ?", (test_id,))
-        for g in gosterimler:
-            db.calistir(
-                "INSERT INTO kart_gosterimleri (test_id, no, t, sira, tur, kart, tampon, iptal, gecikme_ms, "
-                "belirsizlik_ms, gsr_tepki, nabiz_tepki) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                (test_id, g["no"], g["t"], g["sira"], g["tur"], g["kart"], g["tampon"], g["iptal"],
-                 g.get("gecikme_ms"), g.get("belirsizlik_ms"), g.get("gsr_tepki"), g.get("nabiz_tepki")),
-            )
+        db.toplu_calistir(
+            "INSERT INTO kart_gosterimleri (test_id, no, t, sira, tur, kart, tampon, iptal, gecikme_ms, "
+            "belirsizlik_ms, gsr_tepki, nabiz_tepki) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            [(test_id, g["no"], g["t"], g["sira"], g["tur"], g["kart"], g["tampon"], g["iptal"],
+              g.get("gecikme_ms"), g.get("belirsizlik_ms"), g.get("gsr_tepki"), g.get("nabiz_tepki")) for g in gosterimler])
         db.calistir("DELETE FROM kart_olaylari WHERE test_id = ?", (test_id,))
-        for o in olaylar:
-            db.calistir("INSERT INTO kart_olaylari (test_id, t, tur, ayrinti) VALUES (?, ?, ?, ?)",
-                        (test_id, o["t"], o["tur"], o.get("ayrinti")))
+        db.toplu_calistir("INSERT INTO kart_olaylari (test_id, t, tur, ayrinti) VALUES (?, ?, ?, ?)",
+                          [(test_id, o["t"], o["tur"], o.get("ayrinti")) for o in olaylar])
         if sonuc is not None:
             alanlar = {**sonuc, "test_id": test_id, "guncelleme": time.time(),
                        "kartlar": json.dumps(sonuc.get("kartlar"), ensure_ascii=False)}
