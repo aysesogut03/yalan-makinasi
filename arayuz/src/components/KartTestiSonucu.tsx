@@ -9,6 +9,7 @@ import { GUVEN_ETIKET, KartTestiSonucu as Sonuc } from '../services/kartTesti';
 const KALITE: Record<string, string> = {
   uygun: 'uygun', zayif: 'zayıf', guvenilmez: 'güvenilmez', uretilmis: 'üretilmiş atım', olculemedi: 'ölçülemedi',
 };
+const FARK_OLCEGI = 1.2;   // fark çubuğunun sağ ucu (üstü uca yapışır)
 const sayi = (v: number | null | undefined, b = 2) => (typeof v === 'number' && Number.isFinite(v) ? v.toFixed(b) : '--');
 
 export const KartTestiSonucu: React.FC<{
@@ -35,15 +36,38 @@ export const KartTestiSonucu: React.FC<{
         {guven && <span className={`ml-auto rounded-md px-2 py-0.5 text-[10px] font-bold uppercase ${guven.renk}`}>Güven: {guven.ad}</span>}
       </div>
       {sonuc.tahmin ? (
-        <>
-          <div className="mt-2 text-sm font-semibold text-gray-600">En güçlü tepki bu kartta:</div>
-          <div className="text-4xl font-black capitalize text-brand-navy">{sonuc.tahmin}</div>
-          <div className="mt-1 text-xs text-gray-500">
-            1. ile 2. kart arasındaki fark {sayi(sonuc.fark)}
-            {guven && ` · denemelerde bu güven grubunda isabet ${guven.yuzde}`}
-            {sonuc.sayilan_soru != null && ` · ${sonuc.sayilan_soru} kart gösterimi sayıldı`}
+        <div className="mt-2 flex flex-wrap items-end justify-between gap-4">
+          <div>
+            <div className="text-sm font-semibold text-gray-600">En güçlü tepki bu kartta:</div>
+            <div className="text-4xl font-black capitalize text-brand-navy">{sonuc.tahmin}</div>
+            <div className="mt-1 text-xs text-gray-500">
+              {guven && `Denemelerde bu güven grubunda isabet ${guven.yuzde}`}
+              {sonuc.sayilan_soru != null && ` · ${sonuc.sayilan_soru} kart gösterimi sayıldı`}
+            </div>
           </div>
-        </>
+          {/* 1. ile 2. kartın skor farkı: güven buna göre belirlenir (fark < 0,3 düşük, 0,3-0,7 orta, ≥ 0,7 yüksek) */}
+          {sonuc.fark != null && (
+            <div className="w-full max-w-xs rounded-2xl bg-white px-4 py-3 ring-1 ring-orange-100">
+              <div className="flex items-baseline justify-between">
+                <span className="text-[11px] font-bold uppercase tracking-wider text-gray-400">1. ile 2. kart arası fark</span>
+                <span className="text-2xl font-black tabular-nums text-brand-navy">{sayi(sonuc.fark)}</span>
+              </div>
+              <div className="relative mt-2 h-2 rounded-full bg-gradient-to-r from-gray-200 via-amber-200 to-emerald-300">
+                <span className="absolute top-1/2 h-4 w-1 -translate-y-1/2 rounded-full bg-brand-navy"
+                      style={{ left: `calc(${Math.min(100, (sonuc.fark / FARK_OLCEGI) * 100)}% - 2px)` }} />
+              </div>
+              <div className="relative mt-1 h-3 text-[10px] tabular-nums text-gray-400">
+                <span className="absolute left-0">0</span>
+                <span className="absolute -translate-x-1/2" style={{ left: `${(0.3 / FARK_OLCEGI) * 100}%` }}>0,3</span>
+                <span className="absolute -translate-x-1/2" style={{ left: `${(0.7 / FARK_OLCEGI) * 100}%` }}>0,7</span>
+                <span className="absolute right-0">{FARK_OLCEGI}+</span>
+              </div>
+              <div className="mt-1 text-[11px] capitalize text-gray-500">
+                {sonuc.kartlar[0]?.kart} {sayi(sonuc.skor1)} · {sonuc.kartlar[1]?.kart} {sayi(sonuc.skor2)}
+              </div>
+            </div>
+          )}
+        </div>
       ) : (
         <div className="mt-2 text-sm font-semibold text-gray-600">Hiçbir kart puanlanamadı.</div>
       )}
@@ -64,6 +88,9 @@ export const KartTestiSonucu: React.FC<{
               <div className={`h-full rounded-full ${i === 0 && k.skor != null ? 'bg-brand-orange' : 'bg-gray-300'}`} style={{ width: `${genislik(k.skor)}%` }} />
             </div>
             <span className="w-12 text-right font-mono text-xs tabular-nums text-gray-500">{sayi(k.skor)}</span>
+            <span className="w-14 text-right font-mono text-[11px] tabular-nums text-gray-400" title="Bir üstteki karttan skor farkı">
+              {i > 0 && k.skor != null && sonuc.kartlar[i - 1].skor != null ? `−${((sonuc.kartlar[i - 1].skor as number) - k.skor).toFixed(2)}` : ''}
+            </span>
             <span className="hidden w-40 text-right text-[11px] text-gray-400 sm:inline">
               GSR z {sayi(k.gsr_z, 1)} · nabız z {sayi(k.nabiz_z, 1)} · {k.soru_sayisi} kez
             </span>
@@ -74,7 +101,7 @@ export const KartTestiSonucu: React.FC<{
         ))}
       </ol>
       <p className="mt-2 text-[11px] text-gray-400">
-        Skor: kartın tepkisinin diğer dört karta göre ne kadar güçlü olduğu (z, GSR %33 + nabız %67). Görüntü işleme sonuca katılmaz (ağırlık 0); aşağıda ayrıca gösterilir.
+        Skor: kartın tepkisinin diğer dört karta göre ne kadar güçlü olduğu (z, GSR %33 + nabız %67). Sağdaki gri sayı: bir üstteki karttan fark. Görüntü işleme sonuca katılmaz (ağırlık 0); aşağıda ayrıca gösterilir.
       </p>
 
       <div className="mt-4 grid grid-cols-2 gap-3 border-t border-orange-100 pt-4 sm:grid-cols-5">
