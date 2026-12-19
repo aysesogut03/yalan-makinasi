@@ -167,7 +167,7 @@ export const LiveMeasure: React.FC<LiveMeasureProps> = ({ onDurum, onGoToVision 
         );
       } else {
         setKayitMesaji(
-          `Oturum kaydedildi. ${sonuc.analiz_hatasi ? `Analiz yapılamadı: ${sonuc.analiz_hatasi}` : 'Yalan skoru için asıl soru gerekli.'}`,
+          `Oturum kaydedildi. ${sonuc.analiz_hatasi ? `Analiz yapılamadı: ${sonuc.analiz_hatasi}` : 'Tepki skoru için asıl soru gerekli.'}`,
         );
       }
     } catch (err) {

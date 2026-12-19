@@ -50,7 +50,7 @@ export const Participants: React.FC<ParticipantsProps> = ({ onGoToMeasure }) => 
   const [ad, setAd] = useState('');
   const [soyad, setSoyad] = useState('');
   const [yas, setYas] = useState<number | ''>('');
-  const [cinsiyet, setCinsiyet] = useState('Erkek');
+  const [cinsiyet, setCinsiyet] = useState('');   // boş = seçilmedi; kendiliğinden bir değer yazılmasın
   const [submitting, setSubmitting] = useState(false);
 
   // 1. Backend API'den Katılımcı Verilerini Çekme
@@ -75,7 +75,7 @@ export const Participants: React.FC<ParticipantsProps> = ({ onGoToMeasure }) => 
   // 2. Yeni Katılımcı Ekleme Fonksiyonu
   const handleAddParticipant = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!ad.trim() || !soyad.trim() || !yas) return;
+    if (!ad.trim() || !soyad.trim() || !yas || !cinsiyet) return;
 
     setSubmitting(true);
     try {
@@ -83,14 +83,14 @@ export const Participants: React.FC<ParticipantsProps> = ({ onGoToMeasure }) => 
         ad: ad.trim(),
         soyad: soyad.trim(),
         yas: Number(yas),
-        cinsiyet: cinsiyet,
+        cinsiyet: cinsiyet === 'belirtilmedi' ? undefined : cinsiyet,
       });
 
       // Formu sıfırla ve modalı kapat
       setAd('');
       setSoyad('');
       setYas('');
-      setCinsiyet('Erkek');
+      setCinsiyet('');
       setIsModalOpen(false);
 
       // Listeyi backend'den yeniden güncelle
@@ -181,7 +181,7 @@ export const Participants: React.FC<ParticipantsProps> = ({ onGoToMeasure }) => 
                       </div>
                     </td>
                     <td className="py-3.5 tabular-nums text-gray-600">{r.test_sayisi}</td>
-                    <td className="py-3.5 text-gray-500">{r.yas} / {r.cinsiyet}</td>
+                    <td className="py-3.5 text-gray-500">{r.yas} / {r.cinsiyet || '-'}</td>
                     <td className="py-3.5">
                       <span className={`rounded-full px-2.5 py-1 text-[11px] font-bold ring-1 ${badge[r.status || 'Aktif']}`}>
                         {r.status || 'Aktif'}
@@ -281,10 +281,13 @@ export const Participants: React.FC<ParticipantsProps> = ({ onGoToMeasure }) => 
                   <select
                     value={cinsiyet}
                     onChange={(e) => setCinsiyet(e.target.value)}
+                    required
                     className="w-full rounded-xl border border-gray-200 bg-gray-50/60 p-3 text-sm outline-none transition focus:border-brand-orange focus:bg-white"
                   >
+                    <option value="" disabled>Seçiniz</option>
                     <option value="Erkek">Erkek</option>
                     <option value="Kadın">Kadın</option>
+                    <option value="belirtilmedi">Belirtmek istemiyor</option>
                   </select>
                 </div>
               </div>
