@@ -12,7 +12,7 @@ import { TelefonKamerasiKarti } from '../components/TelefonKamerasiKarti';
 // Görüntü İşleme sayfası: kamera görüntüsü, ifade skoru, kalibrasyon ve 15 yüz özelliği.
 // Değerler backend üzerinden goruntu_isleme/server.py'den gelir (saniyede bir).
 
-const KALIBRASYON_SN = 45; // goruntu_isleme/features.py: CALIBRATION_SECONDS
+// Görüntü kalibrasyonu açılışta kendiliğinden başlamaz; testin kalibrasyonuyla aynı sürede başlar.
 
 // goruntu_isleme/features.py: FEATURE_SPECS ile aynı sıra ve açıklamalar
 const OZELLIKLER: [string, string, number][] = [
@@ -166,7 +166,7 @@ export const VisionPage: React.FC = () => {
     setMesaj('');
     try {
       await goruntuService.kalibreEt();
-      setMesaj(`Kalibrasyon başladı: ${KALIBRASYON_SN} saniye boyunca kişiye kontrol soruları sorun, doğru cevap versin.`);
+      setMesaj('Kalibrasyon başladı (Ayarlar\'daki kalibrasyon süresi kadar): kişiye kontrol soruları sorun, doğru cevap versin.');
     } catch (err: any) {
       setMesaj(err?.response?.data?.detail ?? 'Kalibrasyon başlatılamadı. Backend açık mı?');
     } finally {
@@ -175,7 +175,9 @@ export const VisionPage: React.FC = () => {
   };
 
   const kalan = son?.calibrating ? son.calibration_left : 0;
-  const ilerleme = son?.calibrating ? Math.min(100, ((KALIBRASYON_SN - kalan) / KALIBRASYON_SN) * 100) : 100;
+  const toplam = son?.calibration_total || 45;
+  const kalibre = !!son?.calibrated;
+  const ilerleme = son?.calibrating ? Math.min(100, ((toplam - kalan) / toplam) * 100) : kalibre ? 100 : 0;
 
   return (
     <div className="max-w-6xl animate-fadeUp space-y-6">
@@ -257,7 +259,7 @@ export const VisionPage: React.FC = () => {
             <div className="mb-3 flex items-center justify-between">
               <span className="text-[11px] font-bold uppercase tracking-wider text-gray-400">Kalibrasyon</span>
               <span className="font-mono text-xs font-black tabular-nums text-brand-navy">
-                {son?.calibrating ? `${kalan} sn kaldı` : baglanti === 'bagli' ? 'Tamam' : '--'}
+                {son?.calibrating ? `${kalan} sn kaldı` : baglanti !== 'bagli' ? '--' : kalibre ? 'Tamam' : 'Test başlayınca'}
               </span>
             </div>
             <div className="h-2 overflow-hidden rounded-full bg-gray-100">
@@ -267,7 +269,7 @@ export const VisionPage: React.FC = () => {
               />
             </div>
             <p className="mt-3 text-[11px] leading-relaxed text-gray-500">
-              {KALIBRASYON_SN} saniye boyunca kişiye basit kontrol soruları sorulur ve <strong>doğru</strong> cevap verir.
+              Test başlayınca sensörlerin kalibrasyonuyla aynı sürede yapılır; kişiye basit kontrol soruları sorulur ve <strong>doğru</strong> cevap verir.
               Baz çizgisi sessiz oturuşla değil konuşurken alınır.
             </p>
           </div>

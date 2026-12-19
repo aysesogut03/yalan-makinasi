@@ -34,6 +34,8 @@ export interface GoruntuMesaji {
   features_valid: boolean;
   calibrating: boolean;
   calibration_left: number;
+  calibration_total?: number;   // istenen kalibrasyon süresi (testin kalibrasyonuyla aynı)
+  calibrated?: boolean;          // baz çizgisi alındı mı
   fps: number;
   blind?: boolean;
   sahte?: boolean;

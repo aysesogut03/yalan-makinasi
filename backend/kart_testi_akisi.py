@@ -275,7 +275,7 @@ class KartTesti:
         except Exception:
             self.ekran.kapat()
             raise
-        self._goruntu_kaydina_basla()
+        self._kamerayi_ac()
         self._is = threading.Thread(target=self._calistir, name="kart-testi", daemon=True)
         self._is.start()
 
@@ -340,7 +340,7 @@ class KartTesti:
                 "telefon_bagli": self.ekran.bagli_mi() if self.durum not in ("bitti", "iptal", "hata") else False,
                 "veri_var": self._veri_var, "sinyal": self._sinyal if self._veri_var else {},
                 "goruntu": None if self.goruntu is None else {
-                    "bagli": self.goruntu.bagli and self._goruntu_dosyalari is not None,
+                    "bagli": self.goruntu.bagli, "kaydediliyor": self._goruntu_dosyalari is not None,
                     "yuz_var": bool(((self.goruntu.son or {}).get("vision") or {}).get("face_detected")),
                     "kaydedilen": self._goruntu_sayisi}, "on_kontrol": self.on_kontrol_sonucu, "uyarilar": list(self.uyarilar),
                 "gosterimler": [{**k, "kart": kart} for k, kart in zip(self.kayitlar, self._kartlar)],
@@ -442,8 +442,7 @@ class KartTesti:
         # Kalibrasyon ve sensör ön kontrolü (3. bölüm)
         self._durum("kalibrasyon")
         self._olay("kalibrasyon")
-        if self.goruntu is not None:
-            self.goruntu.kalibrasyon_iste()     # görüntünün yüz baz çizgisi de bu sakin bölümde alınır
+        self._goruntu_kaydina_basla()           # görüntü de test başladığı anda başlar
         ekran.arti("Sakin otur, ekrana bak. Birazdan başlıyor.")
         self._bekle(ayar["kalibrasyon_sn"], "kalibrasyon")
         self._olay("on_kontrol")
@@ -530,15 +529,21 @@ class KartTesti:
         }
         kt.ayarlari_yaz(self.klasor, self.json_ayar)
 
-    # --- görüntü kaydı: test açıldığı andan sonuna kadar, test klasörüne ---
+    # --- görüntü: kamera test açılınca açılır (ısınma, yüz görünüyor mu); kayıt ve görüntü kalibrasyonu
+    # test başladığı anda (kalibrasyonla birlikte, aynı sürede) başlar, test bitince durur ---
+    def _kamerayi_ac(self) -> None:
+        if self.goruntu is None or self.kamera is None:
+            return
+        acilis = self.kamera.ac()
+        self._kamerayi_biz_actik = acilis.get("durum") == "aciliyor"
+        if acilis.get("durum") == "acilamadi":
+            self._uyar(f"Kamera açılamadı; görüntü kaydedilmeyecek: {acilis.get('hata')}")
+
     def _goruntu_kaydina_basla(self) -> None:
         if self.goruntu is None:
             return
-        if self.kamera is not None:
-            acilis = self.kamera.ac()
-            self._kamerayi_biz_actik = acilis.get("durum") == "aciliyor"
-            if acilis.get("durum") == "acilamadi":
-                self._uyar(f"Kamera açılamadı; görüntü kaydedilmeyecek: {acilis.get('hata')}")
+        self._olay("goruntu_basladi")
+        self.goruntu.kalibrasyon_iste(self.ayar["kalibrasyon_sn"])
         seri = open(self.klasor / "goruntu.csv", "w", newline="", encoding="utf-8")
         olay = open(self.klasor / "goruntu_olaylari.csv", "w", newline="", encoding="utf-8")
         self._goruntu_dosyalari = (seri, olay, csv.writer(seri), csv.writer(olay))

@@ -34,13 +34,15 @@ app.add_middleware(CORSMiddleware, allow_origin_regex=r"https?://(localhost|127\
 class Sahte:
     def __init__(self):
         self.t0 = time.time()
-        self.calib_start = self.t0
+        self.calib_start = None          # server.py gibi: kalibrasyon yalnızca istenince
+        self.calib_sure = CALIBRATION_SECONDS
         self.score = 0.2
         self.blink = 14.0
         self.motion = 0.15
 
-    def recalibrate(self):
+    def recalibrate(self, sure=None):
         self.calib_start = time.time()
+        self.calib_sure = float(sure) if sure else CALIBRATION_SECONDS
 
     def snapshot(self):
         t = time.time()
@@ -50,7 +52,7 @@ class Sahte:
         self.score = min(1.0, max(0.0, self.score + random.gauss(0, 0.06) + (0.2 - self.score) * 0.05))
         self.blink = min(40.0, max(4.0, self.blink + random.gauss(0, 1.2)))
         self.motion = min(1.0, max(0.02, self.motion + random.gauss(0, 0.03)))
-        left = CALIBRATION_SECONDS - (t - self.calib_start)
+        left = self.calib_sure - (t - self.calib_start) if self.calib_start is not None else 0
         calibrating = left > 0
         touch = r() < 0.06
         gesture = random.choice([None] * 8 + ["evet", "hayir"])
@@ -87,12 +89,14 @@ class Sahte:
                 "head_yaw": yaw,
                 "head_pitch": pitch,
             },
-            "vision_score": None if (calibrating or not face) else round(self.score, 3),
+            "vision_score": None if (calibrating or not face or self.calib_start is None) else round(self.score, 3),
             "score_mode": "expression",
             "features": features,
             "features_valid": face and t - self.t0 > 10,
             "calibrating": calibrating,
             "calibration_left": max(0, round(left)),
+            "calibration_total": round(self.calib_sure),
+            "calibrated": self.calib_start is not None and not calibrating,
             "fps": round(random.uniform(28.5, 30.0), 1),
             "record": None,
             "blind": False,
@@ -110,8 +114,8 @@ def get_latest():
 
 
 @app.post("/calibrate")
-def calibrate():
-    sahte.recalibrate()
+def calibrate(sure: float | None = None):
+    sahte.recalibrate(sure)
     return {"ok": True}
 
 

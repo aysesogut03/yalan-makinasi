@@ -234,7 +234,7 @@ def create_oturum(oturum: OturumCreate):
 
 
 # "Ölçümü Başlat": kamera açılır (kapalıysa), görüntü değerleri bu oturuma yazılmaya başlar ve
-# kamera hazır olunca görüntü kalibrasyonu (kişinin yüz baz çizgisi) kendiliğinden başlar.
+# kamera hazır olunca görüntü kalibrasyonu (kişinin yüz baz çizgisi) sensörlerin kalibrasyonuyla aynı sürede başlar.
 @app.post("/api/oturumlar/kayit/{kayit_id}/baslat")
 def olcumu_baslat(kayit_id: str):
     oturum = _oturum_veya_404(kayit_id)
@@ -243,7 +243,7 @@ def olcumu_baslat(kayit_id: str):
     goruntu_istemcisi.kayda_basla(oturum["id"])
     durum = kamera.ac()
     if durum["durum"] != "acilamadi":
-        goruntu_istemcisi.kalibrasyon_iste()
+        goruntu_istemcisi.kalibrasyon_iste(ayarlar.oku()["olcum"]["kalibrasyon_sn"])
     return {"kamera": durum}
 
 
@@ -468,8 +468,8 @@ def goruntu_durumu():
 
 @app.post("/api/goruntu/kalibre")
 def goruntu_kalibre():
-    """Kişinin baz çizgisini yeniden alır (45 sn, kişi kontrol sorularına doğru cevap verir)."""
-    if not goruntu_istemcisi.kalibre_et():
+    """Kişinin baz çizgisini yeniden alır (sensörlerin kalibrasyon süresi kadar, kişi sakin ve doğru cevaplar)."""
+    if not goruntu_istemcisi.kalibre_et(ayarlar.oku()["olcum"]["kalibrasyon_sn"]):
         raise HTTPException(status_code=503, detail="Görüntü işleme sunucusuna ulaşılamadı")
     return {"status": "success"}
 

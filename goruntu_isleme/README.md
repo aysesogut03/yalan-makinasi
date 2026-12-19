@@ -103,7 +103,7 @@ Her saniye bir JSON, `ws://<ip>:8001/ws` ve `GET /latest` üzerinden. Ekibin can
   "olaylar": [[1792322522.41, "kirpma"], [1792322522.70, "mikro_ifade"]],
                                // önceki mesajdan bu yana olan olaylar, kendi zamanlarıyla:
                                // kirpma | bakis_kacirma | mikro_ifade | dokunma | bas_jesti
-  "vision_score": 0.31,        // 0..1; kalibrasyon bitene kadar null
+  "vision_score": 0.31,        // 0..1; kalibrasyon istenip bitene kadar null
   "score_mode": "expression",  // ağız ve kaş hareketliliği (baz çizgisine göre)
   "features": { "smile_std": 0.012, "furrow_std": 0.006 /* … 15 özelliğin ham değeri */ },
   "features_valid": true,      // 10 sn'lik pencere yeterince doluysa true
@@ -113,6 +113,8 @@ Her saniye bir JSON, `ws://<ip>:8001/ws` ve `GET /latest` üzerinden. Ekibin can
 ```
 
 `face_detected: false` iken (yüz yok, el yüzü kapatıyor, yan dönük) ölçümler güncellenmez.
+
+**Kalibrasyon:** Sunucu açılınca kendiliğinden kalibre olmaz; kalibrasyon testle birlikte istenir: `POST /calibrate?sure=60`. Backend süreyi testin sensör kalibrasyonuyla aynı verir (kart testinde `kalibrasyon_sn`, soru-cevap oturumunda Ayarlar'daki kalibrasyon süresi). Rehberli kayıt (`--guided`) eskisi gibi açılışta kalibre olur. Önizleme penceresinde `c` tuşu varsayılan süreyle (45 sn) kalibre eder.
 
 **Kart testi için:** `olaylar` olayın oluştuğu anı verir (yukarıdaki sayılar ise 10/30 sn'lik pencerelerden). Backend bunları kart testi boyunca kaydeder ve kart anına göre pencerede sayar (`backend/kart_testi_akisi.py`, önce -2..0 sn, sonra 0..5 sn). Görüntü şimdilik tahmine katılmaz.
 

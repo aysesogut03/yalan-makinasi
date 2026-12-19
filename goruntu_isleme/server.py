@@ -5,7 +5,7 @@ Varsayılan kapı 8001 (8000 backend'in). Backend bu sunucuyu okuyup arayüze ak
   WebSocket  ws://localhost:8001/ws         -> saniyede bir JSON
   GET        http://localhost:8001/latest    -> son JSON
   GET        http://localhost:8001/video     -> yüz ağı çizilmiş canlı görüntü (MJPEG, kaydedilmez)
-  POST       http://localhost:8001/calibrate -> kalibrasyonu yeniden başlat
+  POST       http://localhost:8001/calibrate?sure=60 -> kalibrasyonu başlat (açılışta kendiliğinden başlamaz)
 Eski prototipten (kullanılmıyor):
   POST       http://<pc-ip>:8001/sensors    body: {"bpm":78,"gsr":4.2}
 
@@ -45,7 +45,7 @@ analyzer = VisionAnalyzer()
 latest = {"status": "starting"}
 rec = {"on": False, "label": ""}       # kayıt modu durumu
 blind = {"on": False}                   # rehberli kayıtta skor gizlenir (kör test)
-recal = {"req": False}                  # /calibrate isteği; kamera döngüsü kendi iş parçacığında uygular
+recal = {"req": False, "sure": None}                  # /calibrate isteği; kamera döngüsü kendi iş parçacığında uygular
 sensors = {"t": 0.0, "bpm": None, "gsr": None}
 # Arayüzdeki canlı görüntü: kamera döngüsü yalnızca izleyen varken JPEG üretir.
 # Kareler bellekte tek kopya tutulur, diske yazılmaz (kişisel veri).
@@ -113,7 +113,11 @@ def set_label(value: str = ""):
 
 
 @app.post("/calibrate")
-def calibrate():
+def calibrate(sure: float | None = None):
+    """Kalibrasyonu başlatır. sure: saniye (testin kalibrasyonuyla aynı tutulur; yoksa features.py'deki)."""
+    if sure is not None and not 10 <= sure <= 600:
+        return {"ok": False, "error": "sure 10-600 sn olmalı"}
+    recal["sure"] = sure
     # analyzer'a bu (HTTP) iş parçacığından dokunma: kamera döngüsü snapshot()/_score() ortasındayken
     # baseline None olursa TypeError ile döngü ölürdü. Bayrak bırak, döngü uygulasın.
     recal["req"] = True
@@ -475,6 +479,8 @@ def main():
         return
     args.record = args.record or args.guided
     guided = Guided(pairs=args.pairs) if args.guided else None
+    if guided:      # rehberli kayıt kendi zamanlamasıyla açılışta kalibre olur (giriş = kalibrasyon süresi)
+        analyzer.recalibrate()
     banner = None
     analyzer.debug_hands = args.debug_hands
     rec["on"] = args.record
@@ -591,7 +597,7 @@ def main():
             frame = cv2.LUT(frame, lut)
         if recal["req"]:
             recal["req"] = False
-            analyzer.recalibrate()
+            analyzer.recalibrate(recal["sure"])
         pts = analyzer.process(frame)
         if guided:                               # etiketi zamanlama belirler
             banner = guided.state(time.time())

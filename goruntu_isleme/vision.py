@@ -170,8 +170,10 @@ class VisionAnalyzer:
         self.face = False
         self.yaw = self.pitch = self.gaze_x = 0.0
         self.ear = 0.0
-        # kalibrasyon
-        self.calib_start = time.time()
+        # kalibrasyon: açılışta kendiliğinden başlamaz; testin kalibrasyonuyla birlikte istenir
+        # (backend /calibrate?sure=..., kart testinde kalibrasyon_sn ile aynı süre)
+        self.calib_start = None
+        self.calib_sure = CALIBRATION_SECONDS
         self.calib_samples = []
         self.baseline = None
 
@@ -189,8 +191,9 @@ class VisionAnalyzer:
         except (OSError, KeyError, ValueError):
             return None
 
-    def recalibrate(self):
+    def recalibrate(self, sure=None):
         self.calib_start = time.time()
+        self.calib_sure = float(sure) if sure else CALIBRATION_SECONDS
         self.calib_samples = []
         self.baseline = None
 
@@ -440,11 +443,11 @@ class VisionAnalyzer:
         feats, valid = self._features(t, blink_rate, gaze_away, len(recent),
                                       len(touches), len(heads))
         valid = valid and self.face
-        left = CALIBRATION_SECONDS - (t - self.calib_start)
+        left = self.calib_sure - (t - self.calib_start) if self.calib_start is not None else 0
         if self.model:                  # eğitilmiş model varsa baz çizgisi modelin içinde
             calibrating = False
-        else:
-            calibrating = self.baseline is None
+        else:                           # kalibrasyon istenmediyse skor yok (vision_score null)
+            calibrating = self.baseline is None and self.calib_start is not None
         # pencere henüz dolmamışken (ilk ~9 sn) hesaplanan özellikler baz çizgisini bozar
         if calibrating and valid and self.window_span >= CALIB_MIN_WINDOW:
             self.calib_samples.append(feats)
@@ -453,8 +456,8 @@ class VisionAnalyzer:
                 a = np.array(self.calib_samples)
                 self.baseline = (a.mean(axis=0), a.var(axis=0))
                 calibrating = False
-            else:                       # yüz görünmedi, yeniden dene
-                self.recalibrate()
+            else:                       # yüz görünmedi, aynı süreyle yeniden dene
+                self.recalibrate(self.calib_sure)
         score = None
         if valid and not calibrating:
             score = self._score(feats)
@@ -483,6 +486,8 @@ class VisionAnalyzer:
             "features_valid": bool(valid),
             "calibrating": calibrating,
             "calibration_left": max(0, round(left)) if calibrating else 0,
+            "calibration_total": round(self.calib_sure),
+            "calibrated": bool(self.model) or self.baseline is not None,
             "fps": round(self.fps, 1),
         }
 

@@ -79,6 +79,7 @@ class GoruntuIstemcisi:
         self._tampon: list[dict] = []
         self._kayitli = 0
         self._kalibrasyon_istegi = False   # kamera hazır olunca kalibrasyon başlatılacak
+        self._kalibrasyon_suresi: float | None = None
         self.dinleyiciler: list = []        # her yeni değer bunlara da verilir (ör. kart testi kaydı)
         self._kilit = threading.Lock()
         self._dur = threading.Event()
@@ -138,13 +139,16 @@ class GoruntuIstemcisi:
         with self._kilit:
             self._oturum_id = None
 
-    def kalibrasyon_iste(self):
-        """Kamera değer vermeye başlayınca (gerekirse açılmasını bekleyerek) kalibrasyonu başlatır."""
+    def kalibrasyon_iste(self, sure: float | None = None):
+        """Kamera değer vermeye başlayınca (gerekirse açılmasını bekleyerek) kalibrasyonu başlatır.
+        sure: testin (sensörlerin) kalibrasyon süresi; görüntü de aynı sürede kalibre olur."""
+        self._kalibrasyon_suresi = sure
         self._kalibrasyon_istegi = True
 
-    def kalibre_et(self) -> bool:
+    def kalibre_et(self, sure: float | None = None) -> bool:
+        adres = f"{self.adres}/calibrate" + (f"?sure={sure:g}" if sure else "")
         try:
-            istek = urllib.request.Request(f"{self.adres}/calibrate", method="POST", data=b"")
+            istek = urllib.request.Request(adres, method="POST", data=b"")
             with urllib.request.urlopen(istek, timeout=2) as yanit:
                 return yanit.status == 200
         except (urllib.error.URLError, OSError):
@@ -170,7 +174,7 @@ class GoruntuIstemcisi:
             if mesaj is not None and mesaj.get("tur") == "goruntu":
                 self.son = mesaj
                 self._son_alinma = time.time()
-                if self._kalibrasyon_istegi and self.kalibre_et():
+                if self._kalibrasyon_istegi and self.kalibre_et(self._kalibrasyon_suresi):
                     self._kalibrasyon_istegi = False
                 if mesaj.get("t") != self._son_t:      # aynı değeri iki kez yazma
                     self._son_t = mesaj.get("t")

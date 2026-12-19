@@ -198,7 +198,7 @@ def draw_panel(frame, snap, scale=1.0, x0=X0, y0=Y0):
         text(PAD, y + 32, "Cepheden, kameraya bak; elin yüzü kapatmasın", 11, MUTED)
         bar(PAD, y + 58, W - 2 * PAD, 0, MUTED)
     elif snap["calibrating"]:
-        done = 1 - snap["calibration_left"] / CALIBRATION_SECONDS
+        done = 1 - snap["calibration_left"] / (snap.get("calibration_total") or CALIBRATION_SECONDS)
         text(PAD, y + 4, "KALİBRASYON", 11, MUTED, True)
         text(W - PAD, y + 3, f"{snap['calibration_left']} sn", 13, ACCENT, True, right=True)
         text(PAD, y + 24, "Kontrol soruları: DOĞRU cevapla", 14, TEXT)
