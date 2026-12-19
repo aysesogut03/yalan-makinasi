@@ -73,7 +73,11 @@ const BaglantiDurumu: React.FC<{ test: EtkinKartTesti }> = ({ test }) => {
             : 'Nabız alınıyor'}
         </Rozet>
       )}
-      {test.goruntu && (
+      {test.goruntu && (test.durum === 'bitis' || test.goruntu.kaydedilen > 0 && !test.goruntu.kaydediliyor ? (
+        <Rozet iyi={test.goruntu.kaydedilen > 0}>
+          {test.goruntu.kaydedilen > 0 ? `Kamera kaydı bitti (${test.goruntu.kaydedilen} satır)` : 'Kamera kaydı yok'}
+        </Rozet>
+      ) : (
         <Rozet iyi={test.goruntu.bagli && test.goruntu.yuz_var}>
           {!test.goruntu.bagli ? 'Kamera bağlı değil (görüntü kaydedilmiyor)'
             : test.goruntu.kaynak === 'tarayici' && !test.goruntu.telefon_kamerasi_bagli
@@ -81,7 +85,7 @@ const BaglantiDurumu: React.FC<{ test: EtkinKartTesti }> = ({ test }) => {
             : !test.goruntu.yuz_var ? 'Kamera: yüz görünmüyor'
               : test.goruntu.kaydediliyor ? 'Kamera kaydediyor: yüz görünüyor' : 'Kamera hazır: yüz görünüyor (kayıt test başlayınca)'}
         </Rozet>
-      )}
+      ))}
     </div>
   );
 };
