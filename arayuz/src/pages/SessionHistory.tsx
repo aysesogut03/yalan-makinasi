@@ -98,7 +98,7 @@ export const SessionHistory: React.FC = () => {
                   <th className="pb-3 font-bold">Test Adı</th>
                   <th className="pb-3 font-bold">Ort. Nabız</th>
                   <th className="pb-3 font-bold">Ort. GSR</th>
-                  <th className="pb-3 font-bold">Yalan Skoru</th>
+                  <th className="pb-3 font-bold">Tepki Skoru</th>
                   <th className="pb-3 font-bold">Notlar</th>
                 </tr>
               </thead>
@@ -124,9 +124,15 @@ export const SessionHistory: React.FC = () => {
                       {o.ortalama_gsr ? `${o.ortalama_gsr} mV` : '--'}
                     </td>
                     <td className="py-4">
-                      <span className="inline-flex items-center rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-bold text-emerald-700 border border-emerald-200">
-                        %{o.yalan_skoru ?? 0}
-                      </span>
+                      {/* Oturum Özeti'yle aynı ad, biçim ve renk eşikleri: ≥ 60 yüksek, 40-60 orta */}
+                      {o.yalan_skoru == null ? <span className="text-xs text-gray-400">--</span> : (
+                        <span className={`inline-flex items-center rounded-full border px-2.5 py-1 text-xs font-bold ${
+                          o.yalan_skoru >= 60 ? 'border-rose-200 bg-rose-50 text-rose-700'
+                            : o.yalan_skoru >= 40 ? 'border-amber-200 bg-amber-50 text-amber-700'
+                              : 'border-emerald-200 bg-emerald-50 text-emerald-700'}`}>
+                          {Math.round(o.yalan_skoru)}/100
+                        </span>
+                      )}
                     </td>
                     <td className="py-4 text-xs text-gray-500 max-w-xs truncate">
                       {o.notlar || '-'}
