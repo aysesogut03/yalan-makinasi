@@ -23,6 +23,7 @@
 #
 # Zamanlar Unix saniyesidir (bilgisayar saati); veri hattı CSV'lerindeki "t" ile aynı saattir.
 
+import json
 import os
 import sqlite3
 import time
@@ -149,7 +150,74 @@ CREATE TABLE IF NOT EXISTS veri_seti (
     guncelleme           {ondalik} NOT NULL
 );
 
+-- Kart testi (veri_hatti/kart_testi_kararlari.txt, 7. bölüm). Kişi adla değil kodla (K1, K2...) tutulur.
+CREATE TABLE IF NOT EXISTS kart_testleri (
+    id              {kimlik},
+    kayit_id        TEXT    NOT NULL UNIQUE,
+    kisi_kodu       TEXT    NOT NULL,
+    baslangic       {ondalik} NOT NULL,
+    bitis           {ondalik},
+    durum           TEXT    NOT NULL DEFAULT 'suruyor' CHECK (durum IN ('suruyor', 'bitti', 'iptal')),
+    mod             TEXT,
+    cevap           TEXT,
+    kartlar         TEXT    NOT NULL,
+    tur_sayisi      INTEGER,
+    aralik_sn       {ondalik},
+    kart_suresi_sn  {ondalik},
+    mola_sn         {ondalik},
+    kalibrasyon_sn  {ondalik},
+    on_kontrol      TEXT,
+    ekran           TEXT,
+    gizli_kart      TEXT
+);
+
+CREATE TABLE IF NOT EXISTS kart_gosterimleri (
+    id              {kimlik},
+    test_id         INTEGER NOT NULL REFERENCES kart_testleri(id) ON DELETE CASCADE,
+    no              INTEGER NOT NULL,
+    t               {ondalik} NOT NULL,
+    sira            INTEGER NOT NULL,
+    tur             INTEGER NOT NULL,
+    kart            TEXT    NOT NULL,
+    tampon          INTEGER NOT NULL,
+    iptal           INTEGER NOT NULL,
+    gecikme_ms      {ondalik},
+    belirsizlik_ms  {ondalik},
+    gsr_tepki       {ondalik},
+    nabiz_tepki     {ondalik},
+    UNIQUE (test_id, no)
+);
+
+CREATE TABLE IF NOT EXISTS kart_olaylari (
+    id              {kimlik},
+    test_id         INTEGER NOT NULL REFERENCES kart_testleri(id) ON DELETE CASCADE,
+    t               {ondalik} NOT NULL,
+    tur             TEXT    NOT NULL,
+    ayrinti         TEXT
+);
+
+CREATE TABLE IF NOT EXISTS kart_sonuclari (
+    test_id         INTEGER PRIMARY KEY REFERENCES kart_testleri(id) ON DELETE CASCADE,
+    tahmin          TEXT,
+    gizli_sira      INTEGER,
+    dogru           INTEGER,
+    skor1           {ondalik},
+    skor2           {ondalik},
+    fark            {ondalik},
+    guven           TEXT,
+    gsr_sira        INTEGER,
+    nabiz_sira      INTEGER,
+    nabiz_kalitesi  TEXT,
+    gsr_kalitesi    TEXT,
+    tahmin_3tur     TEXT,
+    tahmin_5tur     TEXT,
+    kartlar         TEXT,
+    guncelleme      {ondalik} NOT NULL
+);
+
 CREATE INDEX IF NOT EXISTS ix_oturumlar_katilimci ON oturumlar(katilimci_id);
+CREATE INDEX IF NOT EXISTS ix_kart_gosterim_test ON kart_gosterimleri(test_id);
+CREATE INDEX IF NOT EXISTS ix_kart_olay_test ON kart_olaylari(test_id);
 CREATE INDEX IF NOT EXISTS ix_sorular_oturum ON sorular(oturum_id);
 CREATE INDEX IF NOT EXISTS ix_goruntu_oturum ON goruntu_olcumleri(oturum_id, t);
 """
@@ -295,7 +363,8 @@ def kur() -> None:
             # bu API'nin anahtarı gizli değildir. RLS açık ve hiç izin (policy) yokken o
             # API tablolara erişemez. Backend tablo sahibi (postgres) olarak doğrudan
             # bağlandığı için RLS'den etkilenmez.
-            for tablo in ("katilimcilar", "oturumlar", "sorular", "goruntu_olcumleri", "oturum_sinyalleri", "veri_seti"):
+            for tablo in ("katilimcilar", "oturumlar", "sorular", "goruntu_olcumleri", "oturum_sinyalleri", "veri_seti",
+                          "kart_testleri", "kart_gosterimleri", "kart_olaylari", "kart_sonuclari"):
                 db.calistir(f"ALTER TABLE {tablo} ENABLE ROW LEVEL SECURITY")
         # Sonradan eklenen sütunlar: eski veri tabanlarında tablo var ama sütun yok
         ondalik = "DOUBLE PRECISION" if pg else "REAL"
@@ -502,3 +571,90 @@ def veri_seti_yaz(satir: dict) -> None:
 def veri_seti_listele() -> list[dict]:
     with baglan() as db:
         return db.hepsi("SELECT * FROM veri_seti ORDER BY olcum_zamani")
+
+
+# --- KART TESTİ ---
+# Ham sinyaller buraya konmaz (kart_testi_kararlari.txt, 7e): test klasöründe kalır, burada adı tutulur.
+
+_KART_JSON = ("kartlar", "on_kontrol", "ekran")
+
+
+def _kart_testi_coz(satir: dict | None) -> dict | None:
+    if satir is not None:
+        for alan in _KART_JSON:
+            if satir.get(alan):
+                satir[alan] = json.loads(satir[alan])
+    return satir
+
+
+def kart_testi_baslat(kayit_id: str, kisi_kodu: str, ayar: dict) -> dict:
+    with baglan() as db:
+        db.calistir(
+            "INSERT INTO kart_testleri (kayit_id, kisi_kodu, baslangic, mod, cevap, kartlar, tur_sayisi, "
+            "aralik_sn, kart_suresi_sn, mola_sn, kalibrasyon_sn) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (kayit_id, kisi_kodu, time.time(), ayar["mod"], ayar["cevap"], json.dumps(ayar["kartlar"], ensure_ascii=False),
+             ayar["tur_sayisi"], ayar["aralik_sn"], ayar["kart_suresi_sn"], ayar["mola_sn"], ayar["kalibrasyon_sn"]),
+        )
+    return kart_testi_getir(kayit_id)
+
+
+def kart_testi_kaydet(kayit_id: str, *, durum: str, on_kontrol: dict | None, ekran: dict | None,
+                      gizli_kart: str | None, gosterimler: list[dict], olaylar: list[dict],
+                      sonuc: dict | None) -> dict | None:
+    """Testin sonunu tek işlemde yazar: test satırı, gösterimler, olaylar ve (varsa) sonuç.
+    Yeniden çağrılırsa (ör. yeniden değerlendirme) gösterim ve olaylar yenileriyle değiştirilir."""
+    with baglan() as db:
+        test_id = db.deger("SELECT id FROM kart_testleri WHERE kayit_id = ?", (kayit_id,))
+        if test_id is None:
+            return None
+        db.calistir(
+            "UPDATE kart_testleri SET durum = ?, bitis = COALESCE(bitis, ?), on_kontrol = ?, ekran = ?, gizli_kart = ? "
+            "WHERE id = ?",
+            (durum, time.time(), json.dumps(on_kontrol, ensure_ascii=False) if on_kontrol is not None else None,
+             json.dumps(ekran, ensure_ascii=False) if ekran is not None else None, gizli_kart, test_id),
+        )
+        db.calistir("DELETE FROM kart_gosterimleri WHERE test_id = ?", (test_id,))
+        for g in gosterimler:
+            db.calistir(
+                "INSERT INTO kart_gosterimleri (test_id, no, t, sira, tur, kart, tampon, iptal, gecikme_ms, "
+                "belirsizlik_ms, gsr_tepki, nabiz_tepki) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (test_id, g["no"], g["t"], g["sira"], g["tur"], g["kart"], g["tampon"], g["iptal"],
+                 g.get("gecikme_ms"), g.get("belirsizlik_ms"), g.get("gsr_tepki"), g.get("nabiz_tepki")),
+            )
+        db.calistir("DELETE FROM kart_olaylari WHERE test_id = ?", (test_id,))
+        for o in olaylar:
+            db.calistir("INSERT INTO kart_olaylari (test_id, t, tur, ayrinti) VALUES (?, ?, ?, ?)",
+                        (test_id, o["t"], o["tur"], o.get("ayrinti")))
+        if sonuc is not None:
+            alanlar = {**sonuc, "test_id": test_id, "guncelleme": time.time(),
+                       "kartlar": json.dumps(sonuc.get("kartlar"), ensure_ascii=False)}
+            sutunlar = list(alanlar)
+            guncelle = ", ".join(f"{s} = excluded.{s}" for s in sutunlar if s != "test_id")
+            db.calistir(
+                f"INSERT INTO kart_sonuclari ({', '.join(sutunlar)}) VALUES ({', '.join('?' * len(sutunlar))}) "
+                f"ON CONFLICT (test_id) DO UPDATE SET {guncelle}",
+                tuple(alanlar.values()),
+            )
+    return kart_testi_getir(kayit_id, ayrintili=True)
+
+
+def kart_testleri_listele() -> list[dict]:
+    with baglan() as db:
+        satirlar = db.hepsi(
+            "SELECT k.*, s.tahmin, s.gizli_sira, s.dogru, s.guven FROM kart_testleri k "
+            "LEFT JOIN kart_sonuclari s ON s.test_id = k.id ORDER BY k.baslangic")
+    return [_kart_testi_coz(s) for s in satirlar]
+
+
+def kart_testi_getir(kayit_id: str, ayrintili: bool = False) -> dict | None:
+    with baglan() as db:
+        test = _kart_testi_coz(db.bir("SELECT * FROM kart_testleri WHERE kayit_id = ?", (kayit_id,)))
+        if test is None or not ayrintili:
+            return test
+        test["gosterimler"] = db.hepsi("SELECT * FROM kart_gosterimleri WHERE test_id = ? ORDER BY no", (test["id"],))
+        test["olaylar"] = db.hepsi("SELECT * FROM kart_olaylari WHERE test_id = ? ORDER BY t", (test["id"],))
+        sonuc = db.bir("SELECT * FROM kart_sonuclari WHERE test_id = ?", (test["id"],))
+        if sonuc and sonuc.get("kartlar"):
+            sonuc["kartlar"] = json.loads(sonuc["kartlar"])
+        test["sonuc"] = sonuc
+        return test

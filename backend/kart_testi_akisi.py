@@ -1,0 +1,466 @@
+# KART TESTİ AKIŞI: kart testini backend'den (arayüzden) yürütür.
+#
+# Kurallar veri_hatti/kart_testi_kararlari.txt'de. Bu dosya terminal aracının (veri_hatti/kalite/
+# kart_testi.py, ekran modu) yaptığını aynen yapar ve aynı dosyaları yazar. Tahmin değişmesin diye
+# aracın parçaları içe aktarılır, kopyalanmaz:
+#   soru sırası ve tampon kart       kalite.kart_testi.ekran_sirasi
+#   sorular.csv, kart_testi.json     kalite.kart_testi.sorulari_yaz / ayarlari_yaz
+#   kişinin önündeki ekran (telefon) kalite.ekran.Ekran (kart anı = kartın ekrana çizildiği an)
+#   sensör ön kontrolü               kalite.kart_testi.son_saniyeler + kalite.olcutler.on_kontrol
+#   tahmin                           kalite.kart_degerlendir (kaydi_oku, kartlari_degerlendir, ozet)
+#
+# Araçtan tek farkı: kendi okuyucusunu açmaz. Seri portu aynı anda yalnızca bir program açabilir
+# (4. bölüm); sistemin çalışan okuyucusunun canlı kaydı (veri_hatti/kayitlar/<tarih>/) kullanılır.
+# Test bitince test aralığındaki ölçümler (±30 sn) test klasörüne kopyalanır. Klasör terminal aracının
+# klasörüyle aynı biçimdedir; "python -m kalite.kart_degerlendir <klasör>" ile de değerlendirilir ve
+# aynı skorları vermelidir (kabul testi, 5. bölüm).
+#
+# Test klasörleri backend/kart_testleri/<tarih_saat>/ altındadır (kişisel veri, git'e girmez).
+# veri_hatti/kayitlar/ altına konmaz: backend orada en yeni klasörü canlı kayıt sayar.
+
+import random
+import re
+import statistics as st
+import sys
+import threading
+import time
+from dataclasses import asdict
+from pathlib import Path
+
+_VERI_HATTI = str(Path(__file__).resolve().parent.parent / "veri_hatti")
+if _VERI_HATTI not in sys.path:
+    sys.path.append(_VERI_HATTI)
+
+from kalite import kart_degerlendir as kd  # noqa: E402
+from kalite import kart_testi as kt  # noqa: E402
+from kalite.ekran import VARSAYILAN_KAPI, Ekran  # noqa: E402
+from kalite.olcutler import on_kontrol  # noqa: E402
+
+import sinyal_arsivi  # noqa: E402
+from kayit_okuyucu import KAYIT_DIZINI, canli_mi, en_guncel_oturum  # noqa: E402
+
+TEST_DIZINI = Path(__file__).resolve().parent / "kart_testleri"
+PAY_SN = 30            # ölçümler test aralığının bu kadar dışından da kopyalanır
+SAKINLESME_SN = 10     # telefon bağlantısı geri gelince (4. bölüm)
+
+# Kararlaştırılan ayarlar (2. bölüm): 10 kişilik testlerde ve sunumda aynı
+KARARLAR = {
+    "kartlar": ["maça 2", "kupa 5", "sinek 7", "karo 4", "kupa 9"],
+    "tur_sayisi": 5, "aralik_sn": 20.0, "kart_suresi_sn": 3.0, "mola_sn": 30.0,
+    "kalibrasyon_sn": 60.0, "cevap": "sessiz",
+}
+KISI_KODU = re.compile(r"^[A-Z]{1,3}\d{1,4}$")   # isim değil: K1, K2...
+
+
+class TestDurdu(Exception):
+    pass
+
+
+def ayarlari_dogrula(degisiklik: dict | None = None) -> dict:
+    """Kararlaştırılan ayarlar; değişiklik verilirse (ör. sahte ESP ile kısa deneme) denetlenip uygulanır."""
+    ayar = {**KARARLAR, **(degisiklik or {})}
+    ayar["kartlar"] = kt.kartlari_oku(",".join(ayar["kartlar"]))
+    if not all(kt.oyun_karti_mi(k) for k in ayar["kartlar"]):
+        raise ValueError("kartlar oyun kartı olmalı (ör. \"maça 2\"): tampon kart desteden seçilir")
+    if len({kt._gorunum(k) for k in ayar["kartlar"]}) != len(ayar["kartlar"]):
+        raise ValueError("iki kart ekranda aynı görünüyor")
+    if not 1 <= int(ayar["tur_sayisi"]) <= 8:
+        raise ValueError("tur sayısı 1–8 olmalı")
+    if ayar["cevap"] not in kt.YONERGE:
+        raise ValueError("cevap 'sessiz' ya da 'sesli' olmalı")
+    for alan in ("aralik_sn", "kart_suresi_sn", "mola_sn", "kalibrasyon_sn"):
+        if float(ayar[alan]) <= 0:
+            raise ValueError(f"{alan} sıfırdan büyük olmalı")
+    if float(ayar["kart_suresi_sn"]) >= float(ayar["aralik_sn"]):
+        raise ValueError("kart süresi kartlar arası süreden kısa olmalı")
+    return ayar
+
+
+def _canli_klasor() -> Path | None:
+    klasor = en_guncel_oturum()
+    return klasor if klasor is not None and canli_mi(klasor) else None
+
+
+def olcumleri_kopyala(kaynaklar: list[Path], hedef: Path, bas: float, son: float) -> bool:
+    """Canlı kayıt klasörlerinden [bas-PAY, son+PAY] aralığındaki satırları hedefe yazar. Okuyucu test
+    sırasında yeniden başladıysa birden çok klasör olur; satırlar sırayla birleştirilir."""
+    for ad in sinyal_arsivi.DOSYALAR:
+        baslik, satirlar = None, []
+        for klasor in kaynaklar:
+            metin = sinyal_arsivi._suz(klasor / ad, bas - PAY_SN, son + PAY_SN)
+            if metin is None:
+                continue
+            ilk, *govde = metin.splitlines()
+            baslik = baslik or ilk
+            satirlar += govde
+        if baslik is not None:
+            (hedef / ad).write_text("\n".join([baslik, *satirlar]) + "\n", encoding="utf-8")
+    for klasor in kaynaklar:
+        if (klasor / "oturum.json").exists():
+            (hedef / "oturum.json").write_text((klasor / "oturum.json").read_text(encoding="utf-8"), encoding="utf-8")
+            break
+    return (hedef / "olcumler.csv").exists()
+
+
+def degerlendir(klasor: Path, gizli: str | None = None) -> dict:
+    """Bir kart testi klasörünü (backend'in ya da terminal aracının) veri hattının kurallarıyla değerlendirir.
+    Hesap yalnızca kalite.kart_degerlendir'dedir; burada sonuçlar toplanır."""
+    sorular = kd.kaydi_oku(klasor)
+    sonuclar = kd.kartlari_degerlendir(sorular)
+    tahmin = next((k for k in sonuclar if k.skor is not None), None)
+    sonuc = {
+        "tahmin": tahmin.kart if tahmin else None,
+        "kartlar": [asdict(k) for k in sonuclar],
+        "sayilan_soru": len(sorular),
+        "gizli_sira": None, "dogru": None, "gsr_sira": None, "nabiz_sira": None,
+    }
+    sonuc["nabiz_kalitesi"], sonuc["gsr_kalitesi"] = kd.kalite_ozeti(klasor)
+    if gizli:
+        satir = kd.ozet(klasor, gizli)      # terminal aracının sonuç tablosuna yazdığı satırın aynısı
+        sonuc["gizli_sira"] = satir["model_sira"] or None
+        sonuc["dogru"] = None if sonuc["gizli_sira"] is None else int(sonuc["gizli_sira"] == 1)
+        sonuc["gsr_sira"] = satir["gsr_sira"] or None
+        sonuc["nabiz_sira"] = satir["nabiz_sira"] or None
+    tepkiler = {s.t: s for s in sorular}
+    return sonuc, tepkiler
+
+
+class KartTesti:
+    """Bir kart testi: hazırlık → kalibrasyon → ön kontrol → turlar → bitiş. Akış ayrı bir iş
+    parçacığında yürür; arayüz başlat / ön kontrol kararı / bozuldu / bitir ile yönlendirir."""
+
+    def __init__(self, vt, kisi_kodu: str, degisiklik: dict | None = None, ekran_kapisi: int = VARSAYILAN_KAPI,
+                 tohum: int | None = None):
+        kisi_kodu = (kisi_kodu or "").strip().upper()
+        if not KISI_KODU.match(kisi_kodu):
+            raise ValueError("kişi kodu K1, K2… biçiminde olmalı (isim yazılmaz)")
+        self.vt = vt
+        self.kisi_kodu = kisi_kodu
+        self.ayar = ayarlari_dogrula(degisiklik)
+        self.sira = kt.ekran_sirasi(self.ayar["kartlar"], random.Random(tohum), self.ayar["tur_sayisi"], None)
+        self.sayilan = sum(1 for *_, tampon in self.sira if not tampon)
+        self.kayit_id = time.strftime("%Y-%m-%d_%H-%M-%S")
+        self.klasor = TEST_DIZINI / self.kayit_id
+        if self.klasor.exists():
+            raise ValueError("aynı saniyede ikinci test açılamaz; birkaç saniye sonra yeniden deneyin")
+
+        self.durum = "telefon_bekleniyor"
+        self.asama: str | None = None
+        self.tur = 0
+        self.gosterilen = 0            # sayılan kartlardan kaçı gösterildi
+        self.baslangic = time.time()
+        self.kayitlar: list[dict] = []     # sorular.csv satırları (terminal aracının biçimi)
+        self._kartlar: list[str] = []      # her satırda ekranda gösterilen kart (tampon dahil)
+        self.olaylar: list[dict] = []
+        self.uyarilar: list[str] = []
+        self.canli_klasorler: list[Path] = []
+        self.on_kontrol_sonucu: dict | None = None
+        self.sonuc: dict | None = None
+        self.hata: str | None = None
+        self._hedef: float | None = None   # bekleme bitişi (monotonic), kalan süre için
+        self._veri_var = True
+        self._kilit = threading.RLock()
+        self._dur = threading.Event()
+        self._basla = threading.Event()
+        self._karar: str | None = None
+        self._karar_geldi = threading.Event()
+
+        self.ekran = Ekran(ekran_kapisi, bildir=lambda m: self._uyar(m.strip()))
+        try:
+            self.klasor.mkdir(parents=True)
+            self.json_ayar = {"mod": "ekran", "cevap": self.ayar["cevap"], "kartlar": self.ayar["kartlar"],
+                              "tur_sayisi": self.ayar["tur_sayisi"], "kalibrasyon_sn": self.ayar["kalibrasyon_sn"],
+                              "aralik_sn": self.ayar["aralik_sn"], "tohum": tohum, "mola_sn": self.ayar["mola_sn"],
+                              "kart_suresi_sn": self.ayar["kart_suresi_sn"], "kisi_kodu": kisi_kodu,
+                              "kaynak": "backend"}
+            kt.ayarlari_yaz(self.klasor, self.json_ayar)
+            vt.kart_testi_baslat(self.kayit_id, kisi_kodu, {**self.ayar, "mod": "ekran"})
+        except Exception:
+            self.ekran.kapat()
+            raise
+        self._is = threading.Thread(target=self._calistir, name="kart-testi", daemon=True)
+        self._is.start()
+
+    # --- arayüzden gelen istekler ---
+    def baslat(self) -> None:
+        with self._kilit:
+            if self.durum != "hazir":
+                raise ValueError("test ancak telefon bağlanınca (hazır durumunda) başlatılır")
+            if _canli_klasor() is None:
+                raise ValueError("devreden veri gelmiyor: veri hattı ve ESP bağlı mı?")
+            self._basla.set()
+
+    def on_kontrol_karari(self, devam: bool) -> None:
+        with self._kilit:
+            if self.durum != "on_kontrol_uyarisi":
+                raise ValueError("şu an ön kontrol kararı beklenmiyor")
+            self._karar = "devam" if devam else "durdur"
+            self._karar_geldi.set()
+
+    def bozuldu(self) -> int | None:
+        """O anki kartı (son gösterilen, aralığı sürmekte olan sayılan kart) bozuldu diye işaretler."""
+        with self._kilit:
+            k = self.kayitlar[-1] if self.kayitlar else None
+            if (k is None or k["sira"] == 0 or k["iptal"]
+                    or time.time() - float(k["t"]) > self.ayar["aralik_sn"]):
+                return None
+            k["iptal"] = 1
+            kt.sorulari_yaz(self.klasor, self.kayitlar)
+            self._olay("bozuldu", str(k["sira"]))
+            return k["sira"]
+
+    def durdur(self) -> None:
+        self._dur.set()
+
+    def bitir(self, bozulanlar: list[int], gizli: str | None) -> dict:
+        """Bitişte: sonradan bildirilen bozulan kartlar ve kişinin gerçek kartı; sonra değerlendirme."""
+        with self._kilit:
+            if self.durum != "bitis":
+                raise ValueError("test henüz bitmedi")
+            if gizli:
+                eslesen = [k for k in self.ayar["kartlar"] if kt.ayni_kart_var_mi(gizli, [k])]
+                if not eslesen:
+                    raise ValueError(f"'{gizli}' testteki kartlardan biri değil")
+                gizli = eslesen[0]
+            iptaller = kt.bozulanlari_iptal_et(self.kayitlar, " ".join(map(str, bozulanlar)))
+            for sira in iptaller:
+                self._olay("bozuldu", f"{sira} (bitişte bildirildi)")
+            kt.sorulari_yaz(self.klasor, self.kayitlar)
+            self.durum = "degerlendiriliyor"
+        self._sonlandir("bitti", gizli)
+        return self.sonuc
+
+    # --- durum (arayüz için) ---
+    def ozet(self) -> dict:
+        with self._kilit:
+            kalan = None if self._hedef is None else max(0, round(self._hedef - time.monotonic()))
+            return {
+                "kayit_id": self.kayit_id, "kisi_kodu": self.kisi_kodu, "durum": self.durum, "asama": self.asama,
+                "tur": self.tur, "tur_sayisi": self.ayar["tur_sayisi"], "gosterilen": self.gosterilen,
+                "sayilan": self.sayilan, "kalan_sn": kalan, "ayar": self.ayar,
+                "telefon_adresleri": self.ekran.adresler() if self.durum not in ("bitti", "iptal", "hata") else [],
+                "telefon_bagli": self.ekran.bagli_mi() if self.durum not in ("bitti", "iptal", "hata") else False,
+                "veri_var": self._veri_var, "on_kontrol": self.on_kontrol_sonucu, "uyarilar": list(self.uyarilar),
+                "gosterimler": [{**k, "kart": kart} for k, kart in zip(self.kayitlar, self._kartlar)],
+                "olaylar": list(self.olaylar), "sonuc": self.sonuc, "hata": self.hata,
+            }
+
+    # --- iç işler ---
+    def _olay(self, tur: str, ayrinti: str | None = None) -> None:
+        with self._kilit:
+            self.olaylar.append({"t": round(time.time(), 3), "tur": tur, "ayrinti": ayrinti})
+
+    def _uyar(self, metin: str) -> None:
+        with self._kilit:
+            self.uyarilar.append(metin)
+
+    def _veriyi_izle(self) -> None:
+        klasor = _canli_klasor()
+        if klasor is None:
+            if self._veri_var:
+                self._veri_var = False
+                self._olay("veri_kesildi")
+                self._uyar("Devreden veri gelmiyor: veri hattı ya da ESP bağlantısı koptu.")
+            return
+        if not self._veri_var:
+            self._veri_var = True
+            self._olay("veri_geldi")
+        if klasor not in self.canli_klasorler:
+            if self.canli_klasorler:
+                self._uyar(f"Veri hattı yeni kayıt klasörü açtı ({klasor.name}); ölçümler birleştirilecek.")
+            self.canli_klasorler.append(klasor)
+            self._olay("veri_klasoru", klasor.name)
+
+    def _bekle(self, saniye: float, asama: str | None = None) -> None:
+        self._bekle_ana(time.monotonic() + max(0.0, saniye), asama)
+
+    def _bekle_ana(self, hedef: float, asama: str | None = None) -> None:
+        with self._kilit:
+            self._hedef = hedef
+            if asama:
+                self.asama = asama
+        while (kalan := hedef - time.monotonic()) > 0:
+            if self._dur.wait(min(0.5, kalan)):
+                raise TestDurdu("operatör durdurdu")
+            self._veriyi_izle()
+        self._veriyi_izle()
+
+    def _olay_bekle(self, olay: threading.Event) -> None:
+        while not olay.wait(0.5):
+            if self._dur.is_set():
+                raise TestDurdu("operatör durdurdu")
+            self._veriyi_izle()
+
+    def _durum(self, durum: str, asama: str | None = None) -> None:
+        with self._kilit:
+            self.durum, self.asama, self._hedef = durum, asama, None
+
+    def _calistir(self) -> None:
+        try:
+            self._yurut()
+        except TestDurdu as h:
+            self._olay("durduruldu", str(h))
+            self.ekran.yazi("Test durduruldu.", "")
+            self._sonlandir("iptal", None)
+        except Exception as h:   # beklenmeyen hata: kayıt ve dosyalar korunur, nedeni arayüzde görünür
+            self.hata = f"{type(h).__name__}: {h}"
+            self._olay("hata", self.hata)
+            self._sonlandir("iptal", None, durum="hata")
+        finally:
+            time.sleep(0.5)          # son yazı ekrana ulaşsın
+            if self.durum in ("bitis", "bitti", "iptal", "hata", "degerlendiriliyor"):
+                self.ekran.kapat()
+
+    def _yurut(self) -> None:
+        ekran, ayar = self.ekran, self.ayar
+        self._veriyi_izle()
+        ekran.yazi("Bağlandı", "Operatör testi başlatınca yönerge gelecek.")
+        while not ekran.baglanti_bekle(0.5):
+            if self._dur.is_set():
+                raise TestDurdu("operatör durdurdu")
+            self._veriyi_izle()
+        self._olay("telefon_baglandi")
+        ekran.yazi("Elindeki 5 karttan birini seç. Kimseye gösterme, söyleme.",
+                   "Sonra kartlar ekranda birer birer görünecek. " + kt.YONERGE[ayar["cevap"]]
+                   + " Rahat otur, kıpırdama, ekrana bak.")
+        self._durum("hazir")
+        self._olay_bekle(self._basla)
+
+        # Kalibrasyon ve sensör ön kontrolü (3. bölüm)
+        self._durum("kalibrasyon")
+        self._olay("kalibrasyon")
+        ekran.arti("Sakin otur, ekrana bak. Birazdan başlıyor.")
+        self._bekle(ayar["kalibrasyon_sn"], "kalibrasyon")
+        self._olay("on_kontrol")
+        klasor = self.canli_klasorler[-1] if self.canli_klasorler else None
+        gsr, atim, sure = kt.son_saniyeler(klasor, kt.ON_KONTROL_SN) if klasor else ([], 0, kt.ON_KONTROL_SN)
+        sorunlar = on_kontrol(gsr, atim, sure)
+        self.on_kontrol_sonucu = {"gsr_ortanca_mv": round(st.median(gsr)) if gsr else None, "atim_sayisi": atim,
+                                  "sure_sn": round(sure, 1), "sorunlar": sorunlar}
+        self.json_ayar["on_kontrol"] = self.on_kontrol_sonucu
+        kt.ayarlari_yaz(self.klasor, self.json_ayar)
+        if sorunlar:
+            self._durum("on_kontrol_uyarisi")
+            self._olay_bekle(self._karar_geldi)
+            self._olay("on_kontrol_karari", self._karar)
+            if self._karar != "devam":
+                raise TestDurdu("sensör sorunu yüzünden durduruldu")
+        ekran.arti()
+
+        # Turlar (2. ve 3. bölüm): ekran_testi_yurut ile aynı zamanlama
+        self._durum("suruyor")
+        tur_sayisi, aralik, mola, kart_sn = ayar["tur_sayisi"], ayar["aralik_sn"], ayar["mola_sn"], ayar["kart_suresi_sn"]
+        i, onceki_tur, sonraki = 0, 1, time.monotonic() + kt.HAZIRLIK_SN
+        self.tur = 1
+        self._olay("hazirlik")
+        self._olay("tur", "1")
+        for tur, kod, tampon_mu in self.sira:
+            if tur != onceki_tur:
+                self._bekle_ana(sonraki, "son_kart")
+                ekran.yazi(f"Mola: {tur_sayisi - onceki_tur} tur kaldı",
+                           f"{onceki_tur} / {tur_sayisi} tur bitti. Rahatla, ama elektrotlara ve klipse dokunma. "
+                           "Birazdan devam ediyor.")
+                self._olay("mola", str(onceki_tur))
+                self._bekle(mola, "mola")
+                ekran.arti()
+                onceki_tur, sonraki = tur, time.monotonic() + kt.HAZIRLIK_SN
+                self.tur = tur
+                self._olay("hazirlik")
+                self._olay("tur", str(tur))
+            self._bekle_ana(sonraki, "hazirlik" if tampon_mu else "bekleme")
+            if not ekran.bagli_mi():
+                self._olay("telefon_koptu")
+                self._uyar("Telefon bağlantısı koptu: telefonda sayfayı yenileyip Başla'ya dokunun.")
+                with self._kilit:
+                    self.asama = "telefon_bekleniyor"
+                while not ekran.baglanti_bekle(0.5):
+                    if self._dur.is_set():
+                        raise TestDurdu("operatör durdurdu")
+                ekran.arti()
+                self._olay("telefon_baglandi")
+                self._bekle(SAKINLESME_SN, "sakinlesme")
+            gonderim, sonraki = time.time(), time.monotonic() + aralik
+            with self._kilit:
+                self.asama = "tampon" if tampon_mu else "kart"
+            gosterim = ekran.kart(kod, sure_ms=int(kart_sn * 1000))
+            with self._kilit:
+                sira_no = 0 if tampon_mu else (i := i + 1)
+                satir = {"t": f"{(gosterim.t if gosterim else gonderim):.3f}", "sira": sira_no, "tur": tur,
+                         "secenek": "tampon" if tampon_mu else kod, "metin": f"Ekranda: {kod}",
+                         "iptal": 1 if tampon_mu or gosterim is None else 0}
+                if gosterim:
+                    satir["gecikme_ms"] = f"{gosterim.gecikme_ms:.0f}"
+                    satir["belirsizlik_ms"] = f"{gosterim.belirsizlik_ms:.0f}"
+                else:
+                    self._uyar(f"Tur {tur}: {kod} ekranda gösterilemedi; sayılmayacak.")
+                    self._olay("gosterilemedi", kod)
+                self.kayitlar.append(satir)
+                self._kartlar.append(kod)
+                self.gosterilen = i
+                kt.sorulari_yaz(self.klasor, self.kayitlar)
+        self._bekle_ana(sonraki, "son_kart")
+        ekran.yazi("Test bitti. Teşekkürler!", "Elektrotları ve klipsi çıkarabilirsin.")
+        self._olay("bitis")
+        self._ekran_ozeti()
+        self._durum("bitis")
+
+    def _ekran_ozeti(self) -> None:
+        gecikmeler = [float(k["gecikme_ms"]) for k in self.kayitlar if k.get("gecikme_ms")]
+        belirsizlikler = [float(k["belirsizlik_ms"]) for k in self.kayitlar if k.get("belirsizlik_ms")]
+        self.json_ayar["ekran"] = {
+            "gosterilemeyen": sum(1 for k in self.kayitlar if not k.get("gecikme_ms")),
+            "gecikme_ms_ortanca": round(st.median(gecikmeler)) if gecikmeler else None,
+            "gecikme_ms_en_cok": round(max(gecikmeler)) if gecikmeler else None,
+            "belirsizlik_ms_en_cok": round(max(belirsizlikler)) if belirsizlikler else None,
+        }
+        kt.ayarlari_yaz(self.klasor, self.json_ayar)
+
+    def _sonlandir(self, vt_durum: str, gizli: str | None, durum: str | None = None) -> None:
+        """Ölçümleri test klasörüne kopyalar, (bitti ise) değerlendirir ve veri tabanına yazar."""
+        sonuc, tepkiler = None, {}
+        try:
+            if olcumleri_kopyala(self.canli_klasorler, self.klasor, self.baslangic, time.time()) and vt_durum == "bitti":
+                sonuc, tepkiler = degerlendir(self.klasor, gizli)
+            elif vt_durum == "bitti":
+                self.hata = "Test süresince devreden ölçüm gelmedi; değerlendirilemedi."
+        except Exception as h:
+            self.hata = f"Değerlendirme yapılamadı: {type(h).__name__}: {h}"
+        gosterimler = []
+        for no, (k, kart) in enumerate(zip(self.kayitlar, self._kartlar), start=1):
+            s = tepkiler.get(float(k["t"])) if k["sira"] and not k["iptal"] else None
+            gosterimler.append({"no": no, "t": float(k["t"]), "sira": k["sira"], "tur": k["tur"], "kart": kart,
+                                "tampon": int(k["secenek"] == "tampon"), "iptal": int(k["iptal"]),
+                                "gecikme_ms": float(k["gecikme_ms"]) if k.get("gecikme_ms") else None,
+                                "belirsizlik_ms": float(k["belirsizlik_ms"]) if k.get("belirsizlik_ms") else None,
+                                "gsr_tepki": s.gsr if s else None, "nabiz_tepki": s.nabiz if s else None})
+        vt_sonuc = None
+        if sonuc is not None:
+            vt_sonuc = {a: sonuc[a] for a in ("tahmin", "gizli_sira", "dogru", "gsr_sira", "nabiz_sira",
+                                               "nabiz_kalitesi", "gsr_kalitesi", "kartlar")}
+        try:
+            self.vt.kart_testi_kaydet(self.kayit_id, durum=vt_durum, on_kontrol=self.on_kontrol_sonucu,
+                                      ekran=self.json_ayar.get("ekran"), gizli_kart=gizli,
+                                      gosterimler=gosterimler, olaylar=self.olaylar, sonuc=vt_sonuc)
+        except Exception as h:      # dosyalar yerinde; veri tabanı sonra yeniden yazılabilir
+            self._uyar(f"Veri tabanına yazılamadı (dosyalar {self.klasor} içinde duruyor): {h}")
+        with self._kilit:
+            self.sonuc = sonuc
+            self.durum, self.asama, self._hedef = durum or vt_durum, None, None
+
+
+# --- tek etkin test ---
+_aktif: KartTesti | None = None
+_aktif_kilit = threading.Lock()
+
+
+def yeni_test(vt, kisi_kodu: str, degisiklik: dict | None = None, **ek) -> KartTesti:
+    global _aktif
+    with _aktif_kilit:
+        if _aktif is not None and _aktif.durum not in ("bitti", "iptal", "hata"):
+            raise ValueError("sürmekte olan bir kart testi var; önce onu bitirin ya da durdurun")
+        _aktif = KartTesti(vt, kisi_kodu, degisiklik, **ek)
+        return _aktif
+
+
+def aktif_test() -> KartTesti | None:
+    return _aktif
