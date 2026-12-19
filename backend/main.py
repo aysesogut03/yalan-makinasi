@@ -16,6 +16,7 @@ import veritabani as vt
 import goruntu
 import kart
 import goruntu_sureci
+import kart_testi_akisi
 import sinyal_arsivi
 import veri_seti
 from schemas import LoginRequest, KatilimciCreate, OturumCreate, OturumBitis, SoruSor, SoruCevap
@@ -81,6 +82,8 @@ def _kayit_dizini(oturum: dict):
 
 @app.on_event("shutdown")
 def _kapanis():
+    if kart_testi_akisi.aktif_test() is not None:
+        kart_testi_akisi.aktif_test().durdur()
     goruntu_istemcisi.durdur()
     kamera.kapat()
     kart_bildirici.durdur()
@@ -603,7 +606,140 @@ def disa_aktar():
                     headers={"Content-Disposition": f'attachment; filename="{ad}"'})
 
 
-# 8. Teşhis
+# 8. Kart testi (veri_hatti/kart_testi_kararlari.txt). Akış backend/kart_testi_akisi.py'de; tahmin
+# veri_hatti/kalite/kart_degerlendir.py'den gelir. Aynı anda tek test yürür; telefon ekranı 8770 kapısında.
+class KartTestiAc(BaseModel):
+    kisi_kodu: str
+    degisiklik: dict | None = None      # yalnızca deneme için (ör. sahte ESP ile kısa test); sunumda boş
+
+
+class KartOnKontrol(BaseModel):
+    devam: bool
+
+
+class KartTestiBitir(BaseModel):
+    bozulanlar: list[int] = []
+    gizli: str | None = None
+
+
+class KartYenidenDegerlendir(BaseModel):
+    gizli: str | None = None
+
+
+def _kart_testi_veya_409():
+    test = kart_testi_akisi.aktif_test()
+    if test is None:
+        raise HTTPException(status_code=409, detail="Etkin kart testi yok")
+    return test
+
+
+def _kart_istegi(islem):
+    try:
+        return islem()
+    except ValueError as h:
+        raise HTTPException(status_code=409, detail=str(h))
+
+
+@app.get("/api/kart-testi/varsayilan")
+def kart_testi_varsayilan():
+    return kart_testi_akisi.KARARLAR
+
+
+@app.post("/api/kart-testi")
+def kart_testi_ac(istek: KartTestiAc):
+    try:
+        return kart_testi_akisi.yeni_test(vt, istek.kisi_kodu, istek.degisiklik).ozet()
+    except OSError as h:
+        raise HTTPException(status_code=409, detail=f"Telefon ekranı sunucusu açılamadı (8770 kapısı dolu olabilir): {h}")
+    except ValueError as h:
+        raise HTTPException(status_code=409, detail=str(h))
+
+
+@app.get("/api/kart-testi/aktif")
+def kart_testi_aktif():
+    test = kart_testi_akisi.aktif_test()
+    return test.ozet() if test else None
+
+
+@app.post("/api/kart-testi/aktif/baslat")
+def kart_testi_baslat():
+    test = _kart_testi_veya_409()
+    _kart_istegi(test.baslat)
+    return test.ozet()
+
+
+@app.post("/api/kart-testi/aktif/on-kontrol")
+def kart_testi_on_kontrol(istek: KartOnKontrol):
+    test = _kart_testi_veya_409()
+    _kart_istegi(lambda: test.on_kontrol_karari(istek.devam))
+    return test.ozet()
+
+
+@app.post("/api/kart-testi/aktif/bozuldu")
+def kart_testi_bozuldu():
+    """O anki kartı bozuldu diye işaretler (ani ses, öksürük, kıpırdama). İşaretlenecek kart yoksa sira null."""
+    return {"sira": _kart_testi_veya_409().bozuldu()}
+
+
+@app.post("/api/kart-testi/aktif/durdur")
+def kart_testi_durdur():
+    test = _kart_testi_veya_409()
+    test.durdur()
+    return test.ozet()
+
+
+@app.post("/api/kart-testi/aktif/bitir")
+def kart_testi_bitir(istek: KartTestiBitir):
+    test = _kart_testi_veya_409()
+    _kart_istegi(lambda: test.bitir(istek.bozulanlar, istek.gizli))
+    return test.ozet()
+
+
+@app.websocket("/ws/kart-testi")
+async def kart_testi_websocket(websocket: WebSocket):
+    """Operatör ekranı için saniyede bir etkin testin durumu (yoksa null)."""
+    await websocket.accept()
+    try:
+        while True:
+            test = kart_testi_akisi.aktif_test()
+            await websocket.send_json({"test": test.ozet() if test else None})
+            await asyncio.sleep(1)
+    except (WebSocketDisconnect, RuntimeError):
+        pass
+
+
+@app.get("/api/kart-testleri")
+def kart_testleri():
+    return vt.kart_testleri_listele()
+
+
+@app.get("/api/kart-testleri/{kayit_id}")
+def kart_testi_getir(kayit_id: str):
+    test = vt.kart_testi_getir(kayit_id, ayrintili=True)
+    if test is None:
+        raise HTTPException(status_code=404, detail="Kart testi bulunamadı")
+    return test
+
+
+@app.get("/api/kart-testleri/{kayit_id}/sinyal")
+def kart_testi_sinyali(kayit_id: str):
+    veri = kart_testi_akisi.test_sinyali(kayit_id)
+    if veri is None:
+        raise HTTPException(status_code=404, detail="Bu testin ham ölçümleri bu bilgisayarda yok")
+    return veri
+
+
+@app.post("/api/kart-testleri/{kayit_id}/degerlendir")
+def kart_testi_yeniden_degerlendir(kayit_id: str, istek: KartYenidenDegerlendir):
+    try:
+        return kart_testi_akisi.yeniden_degerlendir(vt, kayit_id, istek.gizli)
+    except LookupError as h:
+        raise HTTPException(status_code=404, detail=str(h))
+    except ValueError as h:
+        raise HTTPException(status_code=409, detail=str(h))
+
+
+# 9. Teşhis
 @app.get("/api/debug")
 def debug():
     klasor = en_guncel_oturum()

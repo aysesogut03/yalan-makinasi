@@ -18,6 +18,9 @@
 # Test klasörleri backend/kart_testleri/<tarih_saat>/ altındadır (kişisel veri, git'e girmez).
 # veri_hatti/kayitlar/ altına konmaz: backend orada en yeni klasörü canlı kayıt sayar.
 
+import bisect
+import csv
+import json
 import random
 import re
 import statistics as st
@@ -50,6 +53,10 @@ KARARLAR = {
     "kalibrasyon_sn": 60.0, "cevap": "sessiz",
 }
 KISI_KODU = re.compile(r"^[A-Z]{1,3}\d{1,4}$")   # isim değil: K1, K2...
+
+
+VT_SONUC_ALANLARI = ("tahmin", "gizli_sira", "dogru", "skor1", "skor2", "fark", "guven", "gsr_sira", "nabiz_sira",
+                     "nabiz_kalitesi", "gsr_kalitesi", "tahmin_3tur", "tahmin_5tur", "kartlar")
 
 
 class TestDurdu(Exception):
@@ -197,7 +204,7 @@ class KartTesti:
                               "tur_sayisi": self.ayar["tur_sayisi"], "kalibrasyon_sn": self.ayar["kalibrasyon_sn"],
                               "aralik_sn": self.ayar["aralik_sn"], "tohum": tohum, "mola_sn": self.ayar["mola_sn"],
                               "kart_suresi_sn": self.ayar["kart_suresi_sn"], "kisi_kodu": kisi_kodu,
-                              "kaynak": "backend"}
+                              "kaynak": "backend", "baslangic": round(self.baslangic, 3)}
             kt.ayarlari_yaz(self.klasor, self.json_ayar)
             vt.kart_testi_baslat(self.kayit_id, kisi_kodu, {**self.ayar, "mod": "ekran"})
         except Exception:
@@ -460,9 +467,7 @@ class KartTesti:
                                 "gsr_tepki": s.gsr if s else None, "nabiz_tepki": s.nabiz if s else None})
         vt_sonuc = None
         if sonuc is not None:
-            vt_sonuc = {a: sonuc[a] for a in ("tahmin", "gizli_sira", "dogru", "skor1", "skor2", "fark", "guven",
-                                               "gsr_sira", "nabiz_sira", "nabiz_kalitesi", "gsr_kalitesi",
-                                               "tahmin_3tur", "tahmin_5tur", "kartlar")}
+            vt_sonuc = {a: sonuc[a] for a in VT_SONUC_ALANLARI}
         try:
             self.vt.kart_testi_kaydet(self.kayit_id, durum=vt_durum, on_kontrol=self.on_kontrol_sonucu,
                                       ekran=self.json_ayar.get("ekran"), gizli_kart=gizli,
@@ -472,6 +477,128 @@ class KartTesti:
         with self._kilit:
             self.sonuc = sonuc
             self.durum, self.asama, self._hedef = durum or vt_durum, None, None
+
+
+# --- sinyal (arayüzün grafikleri için) ---
+PENCERE = (-6.0, 9.0)     # kart ekranı: kart anının 6 sn öncesinden 9 sn sonrasına (6d)
+ADIM = 0.1                # pencerelerin ortak zaman ızgarası (5 kartın ortalama eğrisi için)
+HAZIR_SN = 9.0            # kartın tepkisi kart anından bu kadar sonra hesaplanabilir (4. bölüm)
+NABIZ_TUTMA_SN = 3.0      # ızgarada son nabız değeri bu kadar süre geçerli sayılır
+
+
+def _csv_oku(yol: Path) -> list[dict]:
+    try:
+        with open(yol, encoding="utf-8", newline="") as f:
+            return list(csv.DictReader(f))
+    except OSError:
+        return []
+
+
+def klasor_gosterimleri(klasor: Path) -> list[dict]:
+    """sorular.csv'deki gösterimler (terminal aracının klasörleri de olur). Tampon kartın adı metinde yazar."""
+    gosterimler = []
+    for no, r in enumerate(_csv_oku(klasor / "sorular.csv"), start=1):
+        kart = r["secenek"] if r["secenek"] not in ("tampon", "isinma") else r["metin"].split(": ", 1)[-1]
+        gosterimler.append({"no": no, "t": float(r["t"]), "sira": int(r["sira"]), "tur": int(r["tur"]), "kart": kart,
+                            "tampon": int(r["secenek"] in ("tampon", "isinma")), "iptal": int(r["iptal"] or 0)})
+    return gosterimler
+
+
+def sinyal(klasorler: list[Path], gosterimler: list[dict], bas: float, son: float) -> dict:
+    """Testin tamamının GSR ve nabız serisi (GSR saniyede 5 nokta) ve her gösterimin kart penceresi.
+    Grafikler içindir; tahmin her zaman ham kayıttan kalite.kart_degerlendir ile hesaplanır."""
+    gsr_t, gsr_v, atimlar = [], [], []
+    for k in klasorler:
+        for r in _csv_oku(k / "olcumler.csv"):
+            if r.get("gsr_mv"):
+                t = float(r["t"])
+                if bas - PAY_SN <= t <= son + PAY_SN:
+                    gsr_t.append(t)
+                    gsr_v.append(float(r["gsr_mv"]))
+        atimlar += [float(r["t"]) for r in _csv_oku(k / "atimlar.csv") if r.get("t")]
+    atimlar = sorted(t for t in atimlar if bas - PAY_SN <= t <= son + PAY_SN)
+    nabiz_t, nabiz_v = kd.temiz_nabiz(atimlar)
+    simdi = time.time()
+    izgara = [round(PENCERE[0] + i * ADIM, 1) for i in range(round((PENCERE[1] - PENCERE[0]) / ADIM) + 1)]
+
+    def gsr_degeri(t):
+        i = bisect.bisect_left(gsr_t, t)
+        aday = [j for j in (i - 1, i) if 0 <= j < len(gsr_t) and abs(gsr_t[j] - t) <= 0.05]
+        return min(aday, key=lambda j: abs(gsr_t[j] - t), default=None)
+
+    def nabiz_degeri(t):
+        i = bisect.bisect_right(nabiz_t, t) - 1
+        return round(nabiz_v[i], 1) if i >= 0 and t - nabiz_t[i] <= NABIZ_TUTMA_SN else None
+
+    pencereler = []
+    for g in gosterimler:
+        t = g["t"]
+        gsr = [None if (j := gsr_degeri(t + x)) is None else gsr_v[j] for x in izgara]
+        hazir = simdi >= t + HAZIR_SN
+        pencereler.append({
+            **g, "hazir": hazir,
+            "gsr_tepki": kd.gsr_tepkisi(gsr_t, gsr_v, t) if hazir else None,
+            "nabiz_tepki": kd.nabiz_tepkisi(nabiz_t, nabiz_v, t) if hazir else None,
+            "gsr": gsr, "nabiz": [nabiz_degeri(t + x) for x in izgara],
+        })
+    return {
+        "bas": bas,
+        "gsr": [[round(t - bas, 2), v] for i, (t, v) in enumerate(zip(gsr_t, gsr_v)) if i % 10 == 0],
+        "nabiz": [[round(t - bas, 2), round(b, 1)] for t, b in zip(nabiz_t, nabiz_v)],
+        "izgara": izgara,
+        "pencereler": {"gsr_once": kd.GSR_ONCE, "gsr_sonra": kd.GSR_SONRA,
+                       "nabiz_once": kd.NABIZ_ONCE, "nabiz_sonra": kd.NABIZ_SONRA},
+        "gosterimler": pencereler,
+    }
+
+
+def test_sinyali(kayit_id: str) -> dict | None:
+    """Etkin test için canlı kayıttan, biten test için test klasöründen. Ham sinyal veri tabanında
+    tutulmadığı için (7e) klasör bu bilgisayarda yoksa None."""
+    test = _aktif
+    if test is not None and test.kayit_id == kayit_id and test.durum not in ("bitti", "iptal", "hata"):
+        with test._kilit:
+            gosterimler = [{"no": no, "t": float(k["t"]), "sira": k["sira"], "tur": k["tur"], "kart": kart,
+                            "tampon": int(k["secenek"] == "tampon"), "iptal": int(k["iptal"])}
+                           for no, (k, kart) in enumerate(zip(test.kayitlar, test._kartlar), start=1)]
+            klasorler = list(test.canli_klasorler)
+        return sinyal(klasorler, gosterimler, test.baslangic, time.time())
+    klasor = TEST_DIZINI / kayit_id
+    if not (klasor / "olcumler.csv").exists():
+        return None
+    gosterimler = klasor_gosterimleri(klasor)
+    bas = gosterimler[0]["t"] - PAY_SN if gosterimler else 0.0
+    son = gosterimler[-1]["t"] + PAY_SN if gosterimler else time.time()
+    try:
+        bas = json.loads((klasor / "kart_testi.json").read_text(encoding="utf-8")).get("baslangic", bas)
+    except (OSError, ValueError):
+        pass
+    return sinyal([klasor], gosterimler, bas, son)
+
+
+def yeniden_degerlendir(vt, kayit_id: str, gizli: str | None) -> dict:
+    """Biten testi klasöründen yeniden değerlendirir (ör. gerçek kart sonradan girildi) ve kaydeder."""
+    klasor = TEST_DIZINI / kayit_id
+    test = vt.kart_testi_getir(kayit_id, ayrintili=True)
+    if test is None:
+        raise LookupError("kart testi bulunamadı")
+    if test["durum"] != "bitti":
+        raise ValueError("yalnızca biten test yeniden değerlendirilir")
+    if not (klasor / "olcumler.csv").exists():
+        raise LookupError("test klasörü bu bilgisayarda yok (ham ölçümler yalnızca ölçümün yapıldığı bilgisayarda)")
+    if gizli:
+        eslesen = [k for k in test["kartlar"] if kt.ayni_kart_var_mi(gizli, [k])]
+        if not eslesen:
+            raise ValueError(f"'{gizli}' testteki kartlardan biri değil")
+        gizli = eslesen[0]
+    sonuc, tepkiler = degerlendir(klasor, gizli)
+    for g in test["gosterimler"]:
+        s = tepkiler.get(g["t"]) if g["sira"] and not g["iptal"] else None
+        g["gsr_tepki"], g["nabiz_tepki"] = (s.gsr, s.nabiz) if s else (None, None)
+    vt.kart_testi_kaydet(kayit_id, durum="bitti", on_kontrol=test["on_kontrol"], ekran=test["ekran"], gizli_kart=gizli,
+                         gosterimler=test["gosterimler"], olaylar=test["olaylar"],
+                         sonuc={a: sonuc[a] for a in VT_SONUC_ALANLARI})
+    return sonuc
 
 
 # --- tek etkin test ---
