@@ -77,7 +77,7 @@ export function App() {
             <LiveMeasure onDurum={setDurum} onGoToVision={() => setActiveTab('goruntu')} />
           )}
 
-          {activeTab === 'kart-testi' && <KartTesti />}
+          {activeTab === 'kart-testi' && <KartTesti onDurum={setDurum} />}
 
           {activeTab === 'goruntu' && <VisionPage />}
 

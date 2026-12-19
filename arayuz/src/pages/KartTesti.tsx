@@ -9,6 +9,7 @@ import {
   EtkinKartTesti, hataMetni, KartAyarlari, KartOlayi, KartSinyali, KartTestiSonucu as Sonuc, KayitliKartTesti,
   kartTestiService, useKartTestiStream,
 } from '../services/kartTesti';
+import type { BaglantiDurumu } from '../services/websocket';
 
 // Kart testi (veri_hatti/kart_testi_kararlari.txt, 6. bölüm): hazırlık, test sırasında ilerleme ve
 // "bozuldu" düğmesi, tüm test ve kart pencereleri grafikleri, bitiş ve sonuç. Akış backend'de yürür;
@@ -380,7 +381,7 @@ const Grafikler: React.FC<{ sinyal: KartSinyali | null; olaylar: KartOlayi[]; ka
   </>
 );
 
-export const KartTesti: React.FC = () => {
+export const KartTesti: React.FC<{ onDurum?: (durum: BaglantiDurumu) => void }> = ({ onDurum }) => {
   const { test, bagli, setTest } = useKartTestiStream();
   const [gecmis, setGecmis] = useState<KayitliKartTesti[]>([]);
   const [seciliId, setSeciliId] = useState<string | null>(null);
@@ -395,6 +396,13 @@ export const KartTesti: React.FC = () => {
 
   const etkin = test && !BITMIS.includes(test.durum) ? test : null;
   const sonDurum = test?.durum;
+
+  // Üst çubuktaki rozet (Canlı Ölçüm'deki anlamıyla): test sürerken veri geliyor mu
+  const rozet: BaglantiDurumu = !etkin ? 'kapali' : etkin.veri_var && etkin.sinyal?.gsr != null ? 'bagli' : 'baglaniyor';
+  useEffect(() => {
+    onDurum?.(rozet);
+  }, [rozet, onDurum]);
+  useEffect(() => () => onDurum?.('kapali'), [onDurum]);
 
   const listeyiYukle = useCallback(() => {
     kartTestiService.liste().then(setGecmis).catch(() => setHata('Kart testleri alınamadı. Backend sunucusu açık mı?'));
