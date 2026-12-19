@@ -140,6 +140,9 @@ Okuyucu her iki durumda da aynı kodla bağlanır; değişen tek şey adrestir.
 |---|---|
 | `MPU_YOK` | MPU6050 yanıt vermiyor |
 | `NABIZ_YOK` | 2 saniyedir atım gelmedi; sensör yerinden çıkmış olabilir |
+| `NABIZ_GELDI` | Atımlar yeniden geliyor |
+| `GSR_ACIK` | GSR elektrotu açık (parmakta değil) |
+| `GSR_GELDI` | GSR elektrotu yeniden takılı |
 
 Gerektikçe yeni kodlar eklenir.
 
@@ -373,7 +376,7 @@ Komutlar `veri_hatti` klasöründen çalıştırılır; okuyucu kapalı olmalı 
 | Kalite raporu | Kayıt temiz mi? (2–3 dk kıpırdamadan) | `python -m kalite [KLASÖR] [--bas 60 --sure 120]` | Nabız, GSR ve veri akışı için UYGUN / ZAYIF / UYGUN DEĞİL |
 | Nefes testi | Kulak klipsi nabız değişimini yakalıyor mu? (~3,5 dk) | `python -m kalite.nefes_testi --adres PORT --ekran` | Yavaş nefeste nabız ≥ 10 BPM salınıyorsa YAKALIYOR |
 | GSR tepki testi | GSR bu kişide tepki veriyor mu? (~3 dk, derin nefes ×3) | `python -m kalite.gsr_tepki_testi --adres PORT --ekran` | 3 denemenin ≥ 2'sinde ≥ 50 mV ve %5 düşüş varsa TEPKİ VERİYOR |
-| Kart testi | Gizli kart bulunuyor mu? (~15 dk) | `python -m kalite.kart_testi --adres PORT --ekran --tur 5 --kartlar "karo 5,sinek as,sinek 2,maça 10,kupa 3"` | Soru anları `sorular.csv`'ye yazılır |
+| Kart testi | Gizli kart bulunuyor mu? (~14 dk) | `python -m kalite.kart_testi --adres PORT --ekran` (varsayılanlar kararlardır: 5 sayı kartı, 5 tur, 3 sn kart, 30 sn mola, sessiz; `kart_testi_kararlari.txt`) | Soru anları `sorular.csv`'ye yazılır |
 | Kart değerlendirme | Model hangi kartı seçiyor? | `python -m kalite.kart_degerlendir [KLASÖR] --gizli "sinek as"` | Kartların skoru, tahmin, gizli kartın sırası; satır `kayitlar/kart_testi_sonuclari.csv`'ye eklenir |
 
 (`python` = `.venv/bin/python`, `PORT` = `/dev/cu.usbserial-0001`.) Nefes ve GSR tepki testleri `--degerlendir KLASÖR` ile kayıt almadan yeniden değerlendirilir.
@@ -382,7 +385,7 @@ Komutlar `veri_hatti` klasöründen çalıştırılır; okuyucu kapalı olmalı 
 
 **Kart testinde bilinmesi gerekenler:**
 - Her turun başında puanlanmayan bir tampon kart gösterilir (aradan sonraki ilk karta herkes büyük tepki verir). Kartlar ekrandaki görünüşe göre karşılaştırılır; seçenekler oyun kartı değilse `--tampon` ile aynı türden bir seçenek verilir.
-- Kalibrasyondan sonra GSR < 300 mV, elektrot takılı değil ya da atım yoksa uyarı çıkar. Test bitince bozulan soruların numaraları yazılıp iptal edilir.
+- Kalibrasyondan sonra GSR < 300 mV, elektrot takılı değil ya da atım yoksa test durur; sensör düzeltilip yeniden başlatılır. Test bitince bozulan soruların numaraları yazılıp iptal edilir. Bir kartın bütün sorularında GSR ya da nabız ölçülemezse değerlendirme "TEST GEÇERSİZ" der, tahmin vermez.
 - Kayda kartın ekrana çizildiği an yazılır; telefon gecikmesi ve saat farkı düzeltilir. Ekran 5 sn içinde onay vermezse o soru sayılmaz. Telefonda otomatik kilit kapatılmalı, "Rahatsız Etme" açılmalı.
 - Neden 5 tur: veri setinde 5 kartla bulma 3 turda %54, 5 turda %62; gizli kart yokken yanlış YALAN %15 → %3 (`hazir_veri_setleri/README.md`, 7. bölüm).
 

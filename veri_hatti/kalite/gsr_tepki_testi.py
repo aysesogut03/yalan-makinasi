@@ -18,13 +18,12 @@
 
 import argparse
 import csv
-import signal
 import subprocess
 import sys
 import time
 from pathlib import Path
 
-from .kart_testi import okuyucu_calisiyor_mu, okuyucuyu_baslat
+from .kart_testi import okuyucu_calisiyor_mu, okuyucuyu_baslat, okuyucuyu_durdur
 from .nefes_testi import geri_say_yonerge
 from .olcutler import gsr_tepki_karari, gsr_tepkisi, kendiliginden_tepki_sayisi
 
@@ -141,12 +140,7 @@ def main(argv: list[str] | None = None) -> int:
         if ekran:
             time.sleep(0.5)
             ekran.kapat()
-        if surec.poll() is None:
-            surec.send_signal(signal.SIGINT)
-            try:
-                surec.wait(timeout=5)
-            except subprocess.TimeoutExpired:
-                surec.kill()
+        okuyucuyu_durdur(surec)
     print()
     print(rapor(klasor))
     return 0

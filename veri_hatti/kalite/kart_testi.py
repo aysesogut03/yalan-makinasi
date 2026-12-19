@@ -5,13 +5,14 @@
 #
 # AYRINTI: Okuyucuyu arka planda başlatır (kayıt kayitlar/<tarih>/ klasörüne gider), 60 sn
 #   kalibrasyondan sonra 5 iskambil kartının her birini turlar halinde karışık sırayla sorar
-#   (--tur, varsayılan 3; önerilen 5: hazir_veri_setleri/README.md, 7. bölüm). Soru
+#   (--tur, varsayılan 5). Varsayılanlar veri_hatti/kart_testi_kararlari.txt'deki kararlardır:
+#   5 sayı kartı, 5 tur, 3 sn kart, 20 sn aralık, 30 sn mola, sessiz cevap. Soru
 #   anları kayıt klasöründeki sorular.csv'ye, testin ayarları kart_testi.json'a yazılır. Kişi
 #   5 karttan birini gizlice seçer; operatör bilmez (hazir_veri_setleri/README.md, Yöntem 1b).
-#   Kalibrasyonun sonunda son 30 sn'ye bakılır: GSR alt sınıra yakınsa ya da atım gelmiyorsa
-#   uyarılır. İki yol var:
+#   Kalibrasyonun sonunda son 30 sn'ye bakılır: GSR yoksa, alt sınıra yakınsa ya da atım
+#   gelmiyorsa test durur; sensör düzeltilip test yeniden başlatılır. İki yol var:
 #   Ekran modu (--ekran, veri setlerindeki deneylere benzer): kartlar kişinin önündeki ekranda
-#     (bilgisayar ya da aynı Wi-Fi'deki telefon; kalite/ekran.py) 1 sn görünür, sorular arası
+#     (bilgisayar ya da aynı Wi-Fi'deki telefon; kalite/ekran.py) 3 sn görünür, sorular arası
 #     20 sn. Her turun başında 5 kartın dışında bir "tampon" kart gösterilir ve puanlanmaz:
 #     duraklamadan sonraki ilk uyarıya herkes, yalan söylemese de, büyük tepki verir.
 #     Turlar arasında mola verilir; moladan sonra (ve testin başında) ekranda 3 sn "+" görünür, sonra
@@ -20,12 +21,16 @@
 #   Operatör modu: operatör soruyu sesli sorar, kartın adını söylediği an Enter'a basar; bir
 #     soru bozulduysa sonraki soruda "x" + Enter ile önceki iptal edilir. Kullanım (veri_hatti'dan):
 #     .venv/bin/python -m kalite.kart_testi --adres /dev/cu.usbserial-0001 --ekran
-#     .venv/bin/python -m kalite.kart_testi --adres /dev/cu.usbserial-0001 \
-#         --kartlar "maça ası,kupa papazı,karo kızı,sinek valesi,kupa onlusu"
+#     .venv\Scripts\python -m kalite.kart_testi --adres COM3 --ekran          (Windows)
+#     .venv/bin/python -m kalite.kart_testi --adres /dev/cu.usbserial-0001 --ekran \
+#         --kartlar "maça 3,kupa 6,sinek 8,karo 5,kupa 10"
+#   Test bitince okuyucu macOS/Linux'ta SIGINT ile, Windows'ta CTRL_BREAK ile durdurulur
+#   (Windows SIGINT göndermeyi desteklemez); okuyucu bunu Ctrl+C gibi karşılar ve kaydı kapatır.
 
 import argparse
 import csv
 import json
+import os
 import statistics as st
 import random
 import signal
@@ -37,7 +42,7 @@ from pathlib import Path
 
 from .olcutler import on_kontrol
 
-VARSAYILAN_KARTLAR = "maça ası,kupa papazı,karo kızı,sinek valesi,kupa onlusu"
+VARSAYILAN_KARTLAR = "maça 2,kupa 5,sinek 7,karo 4,kupa 9"
 DESTE = [f"{renk} {deger}" for renk in ("maça", "kupa", "karo", "sinek")
          for deger in ("as", "2", "3", "4", "5", "6", "7", "8", "9", "10", "vale", "kız", "papaz")]
 
@@ -61,7 +66,8 @@ def rastgele_tampon(kartlar: list[str], rastgele: random.Random) -> str:
     return rastgele.choice([k for k in DESTE if not ayni_kart_var_mi(k, kartlar)])
 
 
-TUR_SAYISI = 3
+TUR_SAYISI = 5
+WINDOWS = os.name == "nt"
 SUTUNLAR = ["t", "sira", "tur", "secenek", "metin", "iptal", "gecikme_ms", "belirsizlik_ms"]
 ON_KONTROL_SN = 30
 HAZIRLIK_SN = 3
@@ -128,19 +134,20 @@ def sensorleri_kontrol_et(klasor: Path) -> dict:
     if not sorunlar:
         print(f"  Sensör kontrolü: GSR {sonuc['gsr_ortanca_mv']} mV, son {sure:.0f} sn'de {atim} atım. Sorun yok.")
         return sonuc
-    print("\n  SENSÖR UYARISI:")
+    print("\n  SENSÖR SORUNU:")
     for sorun in sorunlar:
         print(f"   - {sorun}")
-    if input("  Yine de devam edilsin mi? (e = devam, başka tuş = testi bitir): ").strip().lower() != "e":
-        raise RuntimeError("sensör sorunu yüzünden test durduruldu")
-    return sonuc
+    print("  Sensörü düzeltin ve testi yeniden başlatın.")
+    raise RuntimeError("sensör sorunu yüzünden test durduruldu")
 
 
 def okuyucuyu_baslat(adres: str, kayit_klasoru: str) -> tuple[subprocess.Popen, Path]:
     surec = subprocess.Popen(
         [sys.executable, "-u", "-m", "okuyucu", "--adres", adres, "--sessiz", "--canli-yok",
          "--kayit-klasoru", kayit_klasoru],
-        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, start_new_session=True,
+        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace",
+        env={**os.environ, "PYTHONIOENCODING": "utf-8"},
+        **({"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP} if WINDOWS else {"start_new_session": True}),
     )
     klasor = None
     bitis = time.monotonic() + 15
@@ -155,6 +162,16 @@ def okuyucuyu_baslat(adres: str, kayit_klasoru: str) -> tuple[subprocess.Popen, 
         raise RuntimeError("okuyucu başlamadı; kart takılı mı, port doğru mu? (ls /dev/cu.*)")
     threading.Thread(target=lambda: [None for _ in surec.stdout], daemon=True).start()
     return surec, klasor
+
+
+def okuyucuyu_durdur(surec: subprocess.Popen) -> None:
+    if surec.poll() is not None:
+        return
+    surec.send_signal(signal.CTRL_BREAK_EVENT if WINDOWS else signal.SIGINT)
+    try:
+        surec.wait(timeout=5)
+    except subprocess.TimeoutExpired:
+        surec.kill()
 
 
 def geri_say(saniye: float, yazi: str) -> None:
@@ -329,7 +346,7 @@ def ekran_testi_yurut(klasor: Path, surec: subprocess.Popen, ekran, kartlar: lis
 
 def main(argv: list[str] | None = None) -> int:
     komut_satiri = argparse.ArgumentParser(prog="python -m kalite.kart_testi",
-                                           description="Arayüz olmadan kart testi (5 iskambil kartı, 3 tur).")
+                                           description="Arayüz olmadan kart testi (5 iskambil kartı, 5 tur).")
     komut_satiri.add_argument("--adres", required=True, help="kartın seri portu (ör. /dev/cu.usbserial-0001)")
     komut_satiri.add_argument("--kartlar", default=VARSAYILAN_KARTLAR,
                               help=f"virgülle ayrılmış 5 kart adı (varsayılan: {VARSAYILAN_KARTLAR})")
@@ -345,9 +362,9 @@ def main(argv: list[str] | None = None) -> int:
     komut_satiri.add_argument("--kayit-klasoru", default="kayitlar", help="kaydın yazılacağı klasör (varsayılan: kayitlar)")
     komut_satiri.add_argument("--kalibrasyon", type=float, default=60, help="kalibrasyon süresi, sn (varsayılan: 60)")
     komut_satiri.add_argument("--aralik", type=float, default=20, help="sorular arası süre, sn (varsayılan: 20)")
-    komut_satiri.add_argument("--mola", type=float, default=60, help="ekran modunda turlar arası mola, sn (varsayılan: 60)")
-    komut_satiri.add_argument("--kart-suresi", type=float, default=1.0,
-                              help="ekran modunda kartın ekranda kalma süresi, sn (varsayılan: 1)")
+    komut_satiri.add_argument("--mola", type=float, default=30, help="ekran modunda turlar arası mola, sn (varsayılan: 30)")
+    komut_satiri.add_argument("--kart-suresi", type=float, default=3.0,
+                              help="ekran modunda kartın ekranda kalma süresi, sn (varsayılan: 3)")
     komut_satiri.add_argument("--kapi", type=int, default=None, help="ekran sunucusunun kapısı (varsayılan: 8770)")
     komut_satiri.add_argument("--tohum", type=int, default=None, help="soru sırası için rastgele tohum")
     argumanlar = komut_satiri.parse_args(argv)
@@ -408,12 +425,7 @@ def main(argv: list[str] | None = None) -> int:
         if ekran:
             time.sleep(0.5)
             ekran.kapat()
-        if surec.poll() is None:
-            surec.send_signal(signal.SIGINT)
-            try:
-                surec.wait(timeout=5)
-            except subprocess.TimeoutExpired:
-                surec.kill()
+        okuyucuyu_durdur(surec)
 
 
 if __name__ == "__main__":

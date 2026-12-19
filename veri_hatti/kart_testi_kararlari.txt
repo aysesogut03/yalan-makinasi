@@ -47,8 +47,8 @@ laboratuvar verileriyle eğitildi (OSF gdfqa, mgbck, xm926). Bu düzen onlarla a
   Hazırlık            -           ayarlar, bağlantılar, canlı    "Başla" düğmesi, sonra yönerge
                                   GSR ve nabız
   Kalibrasyon         60 sn       geri sayım, canlı sinyaller    "+"
-  Sensör ön kontrolü  anlık       sorun varsa uyarı:             "+"
-                                  durdur / devam
+  Sensör ön kontrolü  anlık       sorun varsa test durur,         "+"
+                                  sensör düzeltilip yeniden
   Hazırlık beklemesi  3 sn        "test başlıyor"                "+"
   Tur 1: tampon       20 sn       ilerleme                       kart 3 sn, sonra "+"
   Tur 1: 5 kart       5 x 20 sn   ilerleme (ör. Tur 1, 3/5)      her kart 3 sn, sonra "+"
@@ -59,7 +59,8 @@ laboratuvar verileriyle eğitildi (OSF gdfqa, mgbck, xm926). Bu düzen onlarla a
                                   "kişinin kartı?"
   Sonuç               -           tahmin, güven, kart sırası     HİÇBİR ŞEY (sonuç gösterilmez)
 
-Sensör ön kontrolü (kalibrasyonun son 30 sn'si), şu durumda uyarır:
+Sensör ön kontrolü (kalibrasyonun son 30 sn'si), şu durumlarda TESTİ DURDURUR (devam seçeneği yok;
+sensör düzeltilip test yeniden başlatılır):
   - GSR ortancası 1950 mV'tan büyük: elektrotlar parmakta değil
   - GSR ortancası 300 mV'tan küçük: ESP'nin alt sınırına (150 mV) çok yakın
   - saniyede 0,6'dan az atım: kulak klipsi yerinde değil
@@ -105,7 +106,11 @@ Her kart için:
     z = (değer - diğerlerinin ortalaması) / max(diğerlerinin sapması, taban)
     taban: GSR 3 mV, nabız 1,5 BPM. z, -5 ile +5 arasına kırpılır.
   - Kartın z'leri ortalanır (5 turun ortalaması).
-  - Skor = 0,33 x GSR z + 0,67 x nabız z. (Nabız ölçülemezse skor = GSR z.)
+  - Skor = 0,33 x GSR z + 0,67 x nabız z.
+  - Bir kartın bütün gösterimlerinde GSR ya da nabız ölçülemediyse TEST GEÇERSİZ: tahmin verilmez,
+    sensör düzeltilip test yeniden yapılır. (Yalnız nabızla ya da yalnız GSR ile puanlama yapılmaz;
+    kartlar farklı ölçülerle karşılaştırılmış olur.) Tek tek gösterimlerde eksik olursa o gösterim
+    o ölçüde sayılmaz, kart diğer gösterimleriyle puanlanır.
   - TAHMİN = en yüksek skorlu kart.
 Güven (eklenecek; hesap kart_degerlendir'e ya da backend'e eklenmeli):
   fark = 1. kartın skoru - 2. kartın skoru
@@ -205,6 +210,17 @@ Bugünkü dosyalar (her test için bir kayıt klasörü, veri_hatti/kayitlar/TAR
   - Bazı kişilerde GSR kartlara çok az tepki veriyor (19 Aralık testi); o zaman kararı nabız verir.
   - Telefon adresi her açılışta değişir; her testte yeniden açılmalı.
   - Moladan sonraki bekleme 10 sn'den 3 sn'ye indirildi (19 Aralık, commit 3f83000).
+  - 20 Aralık düzeltmeleri (veri hattı): kart_testi'nin varsayılanları kararlara çekildi (5 sayı
+    kartı, 5 tur, 3 sn kart, 30 sn mola); kısa komut: python -m kalite.kart_testi --adres PORT --ekran.
+    Windows'ta test araçları okuyucuyu SIGINT yerine CTRL_BREAK ile durdurur (eskiden çöküyordu);
+    Windows'ta henüz denenmedi, ilk denemede okuyucunun düzgün kapandığı (port boşalıyor mu,
+    kayıt tamamlanıyor mu) kontrol edilmeli. Ön kontrol artık testi durdurur. GSR ya da nabzı
+    hiç ölçülemeyen kart varsa test geçersiz sayılır. Eski iki kayıtta skorlar birebir aynı kaldı.
+  - ESP kodu (elektronik grubu, testlerden sonra): ESP yalnız veri göndersin; bekleme ve kendi
+    kalibrasyonu kalksın (nabız 4 sn gelmezse şu an GSR dahil bütün veri kesiliyor), ekranda yalnız
+    veriler olsun (YALAN/ŞÜPHELİ yok), TESHIS 0, uydurma ivme/jiroskop gönderilmesin, kaçırılan
+    atımdan sonraki doğru atım atılmasın. GSR filtresi, ölçüm hızı (50 Hz), atım eşikleri ve satır
+    biçimi DEĞİŞMESİN (tahmini değiştirir). 10 kişinin hepsi aynı ESP koduyla test edilmeli.
 
 
 10. ŞİMDİYE KADARKİ TESTLER (gerçek devre)
