@@ -76,6 +76,8 @@ const BaglantiDurumu: React.FC<{ test: EtkinKartTesti }> = ({ test }) => {
       {test.goruntu && (
         <Rozet iyi={test.goruntu.bagli && test.goruntu.yuz_var}>
           {!test.goruntu.bagli ? 'Kamera bağlı değil (görüntü kaydedilmiyor)'
+            : test.goruntu.kaynak === 'tarayici' && !test.goruntu.telefon_kamerasi_bagli
+              ? 'Telefon kamerası bekleniyor (adres ve QR kodu Görüntü İşleme sayfasında)'
             : !test.goruntu.yuz_var ? 'Kamera: yüz görünmüyor'
               : test.goruntu.kaydediliyor ? 'Kamera kaydediyor: yüz görünüyor' : 'Kamera hazır: yüz görünüyor (kayıt test başlayınca)'}
         </Rozet>

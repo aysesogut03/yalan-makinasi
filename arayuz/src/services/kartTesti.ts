@@ -101,7 +101,10 @@ export interface EtkinKartTesti {
   telefon_bagli: boolean;
   veri_var: boolean;
   sinyal: CanliSinyal;
-  goruntu: { bagli: boolean; kaydediliyor: boolean; yuz_var: boolean; kaydedilen: number } | null;
+  goruntu: {
+    bagli: boolean; kaydediliyor: boolean; yuz_var: boolean; kaydedilen: number;
+    kaynak?: string | null; telefon_kamerasi_bagli?: boolean | null;   // kaynak 'tarayici': telefon kamerası
+  } | null;
   on_kontrol: OnKontrol | null;
   uyarilar: string[];
   gosterimler: KartGosterimi[];

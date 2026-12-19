@@ -342,7 +342,10 @@ class KartTesti:
                 "goruntu": None if self.goruntu is None else {
                     "bagli": self.goruntu.bagli, "kaydediliyor": self._goruntu_dosyalari is not None,
                     "yuz_var": bool(((self.goruntu.son or {}).get("vision") or {}).get("face_detected")),
-                    "kaydedilen": self._goruntu_sayisi}, "on_kontrol": self.on_kontrol_sonucu, "uyarilar": list(self.uyarilar),
+                    "kaydedilen": self._goruntu_sayisi,
+                    # Kamera telefonun tarayıcısındaysa (veri hattındaki gibi) telefon bağlı mı
+                    "kaynak": self.goruntu.kaynak.get("kaynak"),
+                    "telefon_kamerasi_bagli": self.goruntu.kaynak.get("telefon_bagli")}, "on_kontrol": self.on_kontrol_sonucu, "uyarilar": list(self.uyarilar),
                 "gosterimler": [{**k, "kart": kart} for k, kart in zip(self.kayitlar, self._kartlar)],
                 "olaylar": list(self.olaylar), "sonuc": self.sonuc, "hata": self.hata,
             }
