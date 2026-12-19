@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { api } from './api';
+import { api, tokenli } from './api';
 import type { SoruTuru } from './api';
 
 // Görüntü işleme: kameradan yüz değerleri (goruntu_isleme/server.py). Backend görüntü sunucusunu
@@ -140,7 +140,7 @@ export function useGoruntuStream(active: boolean = true) {
     let ws: WebSocket | null = null;
 
     const baglan = () => {
-      ws = new WebSocket(WS_URL);
+      ws = new WebSocket(tokenli(WS_URL));
       ws.onmessage = (e) => {
         try {
           const d: GoruntuDurumu = JSON.parse(e.data);

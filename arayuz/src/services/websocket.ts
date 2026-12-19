@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { tokenli } from './api';
 
 export interface OlcumData {
   timestamp: number;
@@ -28,7 +29,7 @@ export function useOlcumStream(active: boolean = true) {
 
     const baglan = () => {
       setStatus('baglaniyor');
-      ws = new WebSocket(WS_URL);
+      ws = new WebSocket(tokenli(WS_URL));
       ws.onmessage = (e) => {
         try {
           const m = JSON.parse(e.data);

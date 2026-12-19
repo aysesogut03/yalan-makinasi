@@ -19,6 +19,20 @@ api.interceptors.request.use((config) => {
   return config;
 });
 
+// Token geçersiz ya da süresi dolmuşsa (backend 401) giriş ekranına dönülür
+api.interceptors.response.use(undefined, (error) => {
+  if (error?.response?.status === 401 && localStorage.getItem('token')) {
+    localStorage.removeItem('token');
+    localStorage.removeItem('user');
+    window.location.reload();
+  }
+  return Promise.reject(error);
+});
+
+/** Başlık eklenemeyen adreslere (websocket, indirme bağlantısı) token'ı ?token= ile ekler. */
+export const tokenli = (url: string) =>
+  `${url}${url.includes('?') ? '&' : '?'}token=${encodeURIComponent(localStorage.getItem('token') ?? '')}`;
+
 // Auth Servis Katmanı
 export const authService = {
   login: async (username: string, password: string) => {

@@ -4,6 +4,7 @@ import {
   SlidersHorizontal, Terminal, Timer, Usb,
 } from 'lucide-react';
 import { Ayarlar, DISA_AKTAR_URL, SistemDurumu, ayarService } from '../services/ayarlar';
+import { tokenli } from '../services/api';
 import { SoruGrubu } from '../components/SoruGrubu';
 
 // Ayarlar sayfası: sistem durumu, başlatma komutu, ölçüm süreleri, karar ağırlıkları, hazır
@@ -477,7 +478,7 @@ export const SettingsPage: React.FC = () => {
           <section className={KART}>
             <Baslik ikon={<Download size={18} />} baslik="Verileri dışa aktar" aciklama="Bütün katılımcılar, oturumlar, sorular ve sonuçlar tek bir JSON dosyasında." />
             <a
-              href={DISA_AKTAR_URL}
+              href={tokenli(DISA_AKTAR_URL)}
               className="inline-flex cursor-pointer items-center gap-2 rounded-xl bg-brand-navy px-4 py-2.5 text-xs font-bold text-white transition hover:opacity-90"
             >
               <Download size={14} /> JSON indir

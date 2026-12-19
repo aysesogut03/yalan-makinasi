@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { api } from './api';
+import { api, tokenli } from './api';
 
 // Kart testi (veri_hatti/kart_testi_kararlari.txt). Akış backend'de yürür (backend/kart_testi_akisi.py);
 // tahmin veri hattının kodundan gelir (veri_hatti/kalite/kart_degerlendir.py). Arayüz yalnızca
@@ -195,7 +195,7 @@ export function useKartTestiStream() {
     let ws: WebSocket | null = null;
 
     const baglan = () => {
-      ws = new WebSocket(WS_URL);
+      ws = new WebSocket(tokenli(WS_URL));
       ws.onopen = () => setBagli(true);
       ws.onmessage = (e) => {
         try {

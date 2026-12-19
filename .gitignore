@@ -8,6 +8,7 @@ backend/oturumlar.json
 
 backend/yalan_makinesi.db
 backend/.env
+backend/.gizli_anahtar
 .env
 backend/ayarlar.json
 backend/sinyal_onbellek/

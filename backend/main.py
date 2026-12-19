@@ -3,8 +3,8 @@ import threading
 import time
 from uuid import uuid4
 
-from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
-from fastapi.responses import Response
+from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
+from fastapi.responses import JSONResponse, Response
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
@@ -20,16 +20,42 @@ import kart_testi_akisi
 import sinyal_arsivi
 import veri_seti
 from schemas import LoginRequest, KatilimciCreate, OturumCreate, OturumBitis, SoruSor, SoruCevap
-from auth import authenticate_user, create_access_token
+from auth import authenticate_user, create_access_token, token_kullanicisi
 from kayit_okuyucu import (
     CanliOkuyucu, canli_mi, en_guncel_oturum, oturum_klasorleri, oturum_meta, oturum_ozeti, KAYIT_DIZINI,
 )
 
 app = FastAPI(title="Yalan Makinesi REST API", version="1.0")
 
+# Giriş: /api uçları (giriş hariç) geçerli token ister. Token "Authorization: Bearer ..." başlığında,
+# başlık eklenemeyen indirme bağlantısında ?token=... ile gelir. Websocket'ler aşağıda _ws_kabul ile.
+# Bu middleware CORS'tan önce eklenir: Starlette'te son eklenen en dışta çalışır, 401 de CORS başlığı alır.
+ACIK_YOLLAR = {"/api/login"}
+
+
+@app.middleware("http")
+async def giris_denetimi(request: Request, call_next):
+    if request.url.path.startswith("/api/") and request.url.path not in ACIK_YOLLAR and request.method != "OPTIONS":
+        baslik = request.headers.get("authorization", "")
+        token = baslik[7:] if baslik.lower().startswith("bearer ") else request.query_params.get("token")
+        if token_kullanicisi(token) is None:
+            return JSONResponse({"detail": "Giriş gerekli"}, status_code=401)
+    return await call_next(request)
+
+
+async def _ws_kabul(websocket: WebSocket) -> bool:
+    """Websocket'i yalnızca geçerli token'la (?token=...) kabul eder; tarayıcı websocket'e başlık ekleyemez."""
+    if token_kullanicisi(websocket.query_params.get("token")) is None:
+        await websocket.close(code=1008)
+        return False
+    await websocket.accept()
+    return True
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    # Yalnızca bu bilgisayardaki sayfalar (arayüz: localhost:5173). "*" iken tarayıcıda açılan herhangi
+    # bir site localhost:8000'den katılımcı ve ölçüm verisini okuyabilirdi.
+    allow_origin_regex=r"https?://(localhost|127\.0\.0\.1)(:\d+)?",
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -461,7 +487,8 @@ def oturum_goruntusu(oturum_id: int):
 @app.websocket("/ws/goruntu")
 async def goruntu_websocket(websocket: WebSocket):
     """Arayüzün Görüntü İşleme sayfası için saniyede bir durum + son değerler."""
-    await websocket.accept()
+    if not await _ws_kabul(websocket):
+        return
     try:
         while True:
             await websocket.send_json(goruntu_istemcisi.durum())
@@ -473,7 +500,8 @@ async def goruntu_websocket(websocket: WebSocket):
 # 6. Canlı Veri WebSocket Akışı
 @app.websocket("/ws")
 async def websocket_endpoint(websocket: WebSocket):
-    await websocket.accept()
+    if not await _ws_kabul(websocket):
+        return
     # Yalnızca şu an yazılan (canlı) kayıt gönderilir; eski kayıt canlıymış gibi oynatılmaz.
     # Okuyucu yeniden başlatılıp yeni bir kayıt klasörü açarsa ona geçilir.
     klasor, okuyucu = None, None
@@ -699,7 +727,8 @@ def kart_testi_bitir(istek: KartTestiBitir):
 @app.websocket("/ws/kart-testi")
 async def kart_testi_websocket(websocket: WebSocket):
     """Operatör ekranı için saniyede bir etkin testin durumu (yoksa null)."""
-    await websocket.accept()
+    if not await _ws_kabul(websocket):
+        return
     try:
         while True:
             test = kart_testi_akisi.aktif_test()
