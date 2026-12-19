@@ -4,7 +4,7 @@ import time
 from collections import deque
 from pathlib import Path
 
-from analiz import ELEKTROT_YOK_MV  # bunun üstü: GSR elektrotları parmakta değil
+from analiz import ATIM_MAX_SN, ATIM_MIN_SN, ELEKTROT_YOK_MV  # bunun üstü: GSR elektrotları parmakta değil
 
 KAYIT_DIZINI = Path(__file__).resolve().parent.parent / "veri_hatti" / "kayitlar"
 BAYAT_SN = 3
@@ -66,7 +66,8 @@ def csv_oku(yol):
 
 
 def _atim_araliklari(zamanlar):
-    return [b - a for a, b in zip(zamanlar, zamanlar[1:]) if 0.3 <= b - a <= 2.0]
+    # analiz.py ve veri hattıyla (kalite/olcutler.py) aynı sınır: 0.33-1.5 sn (40-180 bpm)
+    return [b - a for a, b in zip(zamanlar, zamanlar[1:]) if ATIM_MIN_SN <= b - a <= ATIM_MAX_SN]
 
 
 def nabiz_tahmini(atimlar, simdi):
@@ -75,7 +76,7 @@ def nabiz_tahmini(atimlar, simdi):
     son = [t for t in atimlar if simdi - t <= NABIZ_PENCERE_SN]
     if len(son) < 3:
         return None
-    aralik = [b - a for a, b in zip(son, son[1:]) if 0.33 <= b - a <= 1.5]
+    aralik = [b - a for a, b in zip(son, son[1:]) if ATIM_MIN_SN <= b - a <= ATIM_MAX_SN]
     if len(aralik) < 2:
         return None
     med = sorted(aralik)[len(aralik) // 2]
