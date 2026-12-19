@@ -14,7 +14,8 @@
 #     (bilgisayar ya da aynı Wi-Fi'deki telefon; kalite/ekran.py) 1 sn görünür, sorular arası
 #     20 sn. Her turun başında 5 kartın dışında bir "tampon" kart gösterilir ve puanlanmaz:
 #     duraklamadan sonraki ilk uyarıya herkes, yalan söylemese de, büyük tepki verir.
-#     Turlar arasında mola verilir. Soru anını ekran kendisi bildirir; kimse tuşa basmaz.
+#     Turlar arasında mola verilir; moladan sonra (ve testin başında) ekranda 3 sn "+" görünür, sonra
+#     tampon kart gelir. Soru anını ekran kendisi bildirir; kimse tuşa basmaz.
 #     Kişi varsayılan olarak içinden "hayır" der (konuşmak nabzı kendi başına oynatır).
 #   Operatör modu: operatör soruyu sesli sorar, kartın adını söylediği an Enter'a basar; bir
 #     soru bozulduysa sonraki soruda "x" + Enter ile önceki iptal edilir. Kullanım (veri_hatti'dan):
@@ -63,6 +64,7 @@ def rastgele_tampon(kartlar: list[str], rastgele: random.Random) -> str:
 TUR_SAYISI = 3
 SUTUNLAR = ["t", "sira", "tur", "secenek", "metin", "iptal", "gecikme_ms", "belirsizlik_ms"]
 ON_KONTROL_SN = 30
+HAZIRLIK_SN = 3
 
 
 def kartlari_oku(metin: str) -> list[str]:
@@ -274,7 +276,7 @@ def ekran_testi_yurut(klasor: Path, surec: subprocess.Popen, ekran, kartlar: lis
     print(f"\nTest başladı: {tur_sayisi} tur, her turda 1 tampon + {len(kartlar)} kart; "
           f"kartlar {kart_sn:g} sn görünür, aralar {aralik_sn:g} sn.")
     print("Kişi öksürür, konuşur ya da kıpırdarsa o sorunun numarasını not alın; sonunda sorulacak.\n")
-    i, onceki_tur, sonraki = 0, 1, time.monotonic() + 3
+    i, onceki_tur, sonraki = 0, 1, time.monotonic() + HAZIRLIK_SN
     for tur, kod, tampon_mu in sira:
         if tur != onceki_tur:
             bekle(max(0.0, sonraki - time.monotonic()), "Son kartın tepkisi bekleniyor", surec)
@@ -283,7 +285,7 @@ def ekran_testi_yurut(klasor: Path, surec: subprocess.Popen, ekran, kartlar: lis
                        "Birazdan devam ediyor.")
             bekle(mola_sn, f"Mola (tur {onceki_tur} bitti)", surec)
             ekran.arti()
-            onceki_tur, sonraki = tur, time.monotonic() + 10
+            onceki_tur, sonraki = tur, time.monotonic() + HAZIRLIK_SN
         bekle(max(0.0, sonraki - time.monotonic()), "Sonraki karta kadar", surec)
         if not ekran.bagli_mi():
             print("\n  EKRAN BAĞLANTISI KOPTU: sayfayı yenileyip Başla'ya dokunun. Bekleniyor…")
