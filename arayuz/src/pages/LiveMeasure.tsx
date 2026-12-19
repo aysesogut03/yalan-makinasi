@@ -106,8 +106,12 @@ export const LiveMeasure: React.FC<LiveMeasureProps> = ({ onDurum, onGoToVision 
       setKalibrasyonHatasi('Kalibrasyon aralığı kaydedilemedi; analiz ilk sorudan önceki bütün süreyi kullanacak.');
     });
   }, []);
+  // Sayfa yenilenip aynı oturuma dönüldüyse ve kalibrasyon yapılmışsa yeniden yapılmaz
+  const oncedenKalibrasyon = aktif?.kalibrasyon_bas != null && aktif?.kalibrasyon_son != null
+    ? Math.round(aktif.kalibrasyon_son - aktif.kalibrasyon_bas) : null;
   const kalibrasyon = useKalibrasyon(
     running, last, status === 'bagli', ayarlar?.olcum.kalibrasyon_sn ?? VARSAYILAN_KALIBRASYON_SN, kalibrasyonBitti,
+    oncedenKalibrasyon,
   );
 
   const kartDurumu = !running
@@ -176,8 +180,10 @@ export const LiveMeasure: React.FC<LiveMeasureProps> = ({ onDurum, onGoToVision 
   const baslat = async () => {
     setBaslatHatasi('');
     setKalibrasyonHatasi('');
-    setNormal(null);
-    setSonucPenceresi(null);
+    if (oncedenKalibrasyon == null) {   // aynı oturuma dönüşte kalibrasyon sonucu korunur
+      setNormal(null);
+      setSonucPenceresi(null);
+    }
     setBaslatiliyor(true);
     try {
       let kayitId = sessionStorage.getItem('aktifOturumId');
@@ -204,7 +210,9 @@ export const LiveMeasure: React.FC<LiveMeasureProps> = ({ onDurum, onGoToVision 
       setBaslatiliyor(false);
     }
     clear();
-    setElapsed(0);
+    // Aynı oturuma dönüşte süre kalibrasyonun başından sayılır (sıfırlanmaz)
+    setElapsed(oncedenKalibrasyon != null && aktif?.kalibrasyon_bas != null
+      ? Math.max(0, Math.round(Date.now() / 1000 - aktif.kalibrasyon_bas)) : 0);
     setKayitMesaji('');
     setRunning(true);
   };

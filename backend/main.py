@@ -242,7 +242,8 @@ def olcumu_baslat(kayit_id: str):
         raise HTTPException(status_code=409, detail="Bu oturum bitmiş; yeni ölçüm için yeni oturum açın")
     goruntu_istemcisi.kayda_basla(oturum["id"])
     durum = kamera.ac()
-    if durum["durum"] != "acilamadi":
+    # Sayfa yenilenip aynı oturuma dönüldüyse (kalibrasyon kayıtlı) görüntü yeniden kalibre edilmez
+    if durum["durum"] != "acilamadi" and oturum.get("kalibrasyon_son") is None:
         goruntu_istemcisi.kalibrasyon_iste(ayarlar.oku()["olcum"]["kalibrasyon_sn"])
     return {"kamera": durum}
 

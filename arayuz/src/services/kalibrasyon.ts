@@ -42,6 +42,7 @@ export function useKalibrasyon(
   baglantiVar: boolean,
   hedef: number,
   tamamlandi: (sureSn: number) => void,
+  oncedenSn: number | null = null,   // oturum daha önce kalibre olduysa (sayfa yenilendi) süresi; yeniden yapılmaz
 ): KalibrasyonDurumu {
   const [asama, setAsama] = useState<KalibrasyonAsamasi>('bekliyor');
   const [sayilan, setSayilan] = useState(0);
@@ -51,8 +52,8 @@ export function useKalibrasyon(
   const [nabizsiz, setNabizsiz] = useState(false);
 
   // Zamanlayıcı her saniye en güncel değerleri okusun (yeniden kurulmadan)
-  const guncel = useRef({ son, baglantiVar, hedef, tamamlandi, nabizsiz });
-  guncel.current = { son, baglantiVar, hedef, tamamlandi, nabizsiz };
+  const guncel = useRef({ son, baglantiVar, hedef, tamamlandi, nabizsiz, oncedenSn });
+  guncel.current = { son, baglantiVar, hedef, tamamlandi, nabizsiz, oncedenSn };
   const sayac = useRef({ sayilan: 0, oturma: 0, kotu: 0, nabizYok: 0, bitti: false });
 
   useEffect(() => {
@@ -65,6 +66,13 @@ export function useKalibrasyon(
     setNabizYokSn(0);
     setNabizsiz(false);
     if (!running) return;
+    const onceki = guncel.current.oncedenSn;
+    if (onceki != null) {            // aynı oturuma dönüldü: kalibrasyon yapılmış, normal değerler kayıtlı
+      sayac.current.bitti = true;
+      setSayilan(onceki);
+      setAsama('tamam');
+      return;
+    }
 
     const id = setInterval(() => {
       const c = sayac.current;
