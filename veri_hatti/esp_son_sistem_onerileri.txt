@@ -1,0 +1,65 @@
+ESP32 KART KODU: SON SİSTEM İÇİN ÖNERİLER
+==========================================
+Yazıldığı tarih: 19 Aralık 2026
+Kod: esp32/kart_kodu/kart_kodu.ino (şu an kartta ve depoda v7.5)
+
+Rapor, sistemi bu dosyadaki son haliyle anlatır. Kart kodu buna göre güncellenmelidir.
+
+
+1. ŞU AN NASIL ÇALIŞIYOR (v7.5)
+-------------------------------
+  - Açılınca bekleme ekranında durur ve seri porttan hiç veri göndermez.
+  - Kulak klipsi en az 3 atım yakalayıp sinyal 1 sn sürünce kendi 15 sn'lik kalibrasyonunu
+    başlatır; veri göndermeye kalibrasyonla birlikte başlar.
+  - Canlı takipte klips 2,5 sn atım yakalamazsa sinyal kayıp sayılır; 4 sn daha gelmezse
+    (toplam ~6-7 sn) bekleme ekranına döner. O anda nabızla birlikte GSR verisi de kesilir.
+  - Klips tekrar atım yakalayınca kalibrasyonu kendiliğinden baştan yapar.
+  - Ekranda kendi kararlarını gösterir (NORMAL / YÜKSEK / YALAN, BOOT ile soru modu).
+
+Sorun: Kart testi sırasında klips birkaç saniye kayarsa o kartların GSR verisi de kaybolur.
+Ayrıca kartın kendi kalibrasyonu ve kararları artık kullanılmıyor: kalibrasyonu testin 60 sn'lik
+kalibrasyonu, kararı bilgisayardaki değerlendirme yapar.
+
+
+2. SON SİSTEMDE NASIL ÇALIŞMALI
+-------------------------------
+  - Açıldığı andan itibaren sürekli veri gönderir (S ölçüm satırları, B atım satırları).
+  - Kendi kalibrasyonunu yapmaz; bekleme ekranı yoktur.
+  - Sensörler birbirinden bağımsızdır: klips çıkarsa GSR gelmeye devam eder, GSR elektrotu
+    açılırsa atımlar gelmeye devam eder.
+  - Çıkan sensör iki yerde bildirilir:
+      * cihaz ekranında: "Nabız yok" / "GSR elektrotu açık"
+      * veri hattına E satırı olarak: çıkınca E,seq,ms,NABIZ_YOK ya da E,seq,ms,GSR_ACIK;
+        geri gelince E,seq,ms,NABIZ_GELDI ya da E,seq,ms,GSR_GELDI.
+    I satırı yalnızca açılışta bir kez gönderilir: okuyucu I'yı "ESP yeniden başladı" diye
+    anlar ve sıra numarası ile zaman eşleştirmesini sıfırlar; test ortasında gönderilmemeli.
+  - Veri göndermeyi yalnızca kapatılınca bırakır. Testin başlangıcına ve bitişine bilgisayar
+    (veri hattı ve backend) karar verir.
+
+
+3. EKRAN
+--------
+  - Karar göstermez: NORMAL / YÜKSEK / YALAN yazıları, eşikler ve BOOT ile soru modu kalkar.
+  - Yalnızca sensör verilerini ve sinyal kalitesini gösterir: anlık nabız, GSR (mV), son
+    atımların düzenli gelip gelmediği, sensör takılı mı. Operatör buradan sensörlerin düzgün
+    veri gönderdiğine bakar (test öncesi nabız 30 sn sıçramadan durmalı).
+
+
+4. DİĞER DÜZELTMELER
+--------------------
+  - "#" ile başlayan hata ayıklama satırları kaldırılmalı (kayıtta "bozuk" sayılıyor, saniyede
+    50 yerine ~47 ölçüm kalıyor).
+  - Açılışta I (ayar) satırı gönderilmeli (sürüm, örnekleme hızı).
+  - S satırındaki sahte ivme/jiroskop değerleri 0 olarak gönderilir (alanlar yerinde kalır);
+    ekrandaki sahte nefes dalgası kaldırılır (solunum ölçümü sistemden çıkarıldı).
+  - S ve B satırlarının biçimi değişmez (S,seq,ms,gsr,ax,ay,az,gx,gy,gz ve B,seq,ms); veri
+    hattı bunlara göre okuyor. Bir alan eksilirse satır "bozuk" sayılır ve GSR de kaybolur.
+  - Ölçümü belirleyen kısımlar v7.5'teki gibi kalır, çünkü model ve testler bunlarla yapıldı:
+      * GSR okuma: 8 okumanın ortalaması + yumuşatma filtresi
+      * ölçüm hızı: saniyede 50
+      * kulak klipsinde atım bulma eşikleri
+    Bunlardan biri değişirse tahmin de değişebilir.
+  - Kaçırılan bir atımdan sonra gelen doğru atım atılmaz (şu an sonraki atım da atılıyor,
+    ~1,7 sn'lik boşluk oluşuyor).
+  - Bütün kişi testleri aynı kart koduyla yapılır. Kod değişince kısa bir kontrol kaydıyla
+    (kalite raporu: saniyede ~50 ölçüm, nabız temiz, atım kaçırma yok) doğrulanır.

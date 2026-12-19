@@ -210,6 +210,49 @@ class KartTestiTesti(unittest.TestCase):
             (klasor / "sorular.csv").write_text("\n".join(satirlar) + "\n", encoding="utf-8")
             self.assertEqual(len(kaydi_oku(klasor)), 14)
 
+    def test_bir_kartta_gsr_yoksa_test_gecersiz(self):
+        from kalite.kart_degerlendir import gecersiz_nedeni, kaydi_oku, kartlari_degerlendir, ozet, rapor
+        with tempfile.TemporaryDirectory() as gecici:
+            klasor = Path(gecici)
+            self.kart_testi_yaz(klasor, "karo kızı")
+            self.assertIsNone(gecersiz_nedeni(kartlari_degerlendir(kaydi_oku(klasor))))
+            sorular = kaydi_oku(klasor)
+            for s in sorular:
+                if s.kart == "kupa onlusu":
+                    s.gsr = None
+            sonuclar = kartlari_degerlendir(sorular)
+            self.assertIn("kupa onlusu: GSR", gecersiz_nedeni(sonuclar))
+            self.assertIsNone(next(k for k in sonuclar if k.kart == "kupa onlusu").skor)
+            olcum = (klasor / "olcumler.csv").read_text(encoding="utf-8").splitlines()
+            (klasor / "olcumler.csv").write_text(
+                "\n".join(olcum[:1] + [",".join(r.split(",")[:3] + ["140"] + r.split(",")[4:]) for r in olcum[1:]])
+                + "\n", encoding="utf-8")
+            self.assertIn("TEST GEÇERSİZ", rapor(klasor, "karo kızı"))
+            satir = ozet(klasor, "karo kızı")
+            self.assertEqual((satir["model_tahmini"], satir["model_sira"]), ("GEÇERSİZ", ""))
+
+    def test_varsayilanlar_kararlarla_ayni(self):
+        from kalite import kart_testi as K
+        self.assertEqual(K.TUR_SAYISI, 5)
+        self.assertEqual(K.kartlari_oku(K.VARSAYILAN_KARTLAR), ["maça 2", "kupa 5", "sinek 7", "karo 4", "kupa 9"])
+        kaynak = Path(K.__file__).read_text(encoding="utf-8")
+        self.assertIn('"--mola", type=float, default=30', kaynak)
+        self.assertIn('"--kart-suresi", type=float, default=3.0', kaynak)
+
+    def test_okuyucu_windowsta_ctrl_break_ile_durur(self):
+        from unittest import mock
+        from kalite import kart_testi as K
+        surec = mock.Mock()
+        surec.poll.return_value = None
+        with mock.patch.object(K, "WINDOWS", True), mock.patch.object(K.signal, "CTRL_BREAK_EVENT", 1, create=True):
+            K.okuyucuyu_durdur(surec)
+        surec.send_signal.assert_called_once_with(1)
+        surec = mock.Mock()
+        surec.poll.return_value = None
+        with mock.patch.object(K, "WINDOWS", False):
+            K.okuyucuyu_durdur(surec)
+        surec.send_signal.assert_called_once_with(K.signal.SIGINT)
+
 
 class RaporTesti(unittest.TestCase):
     def kayit_yaz(self, klasor: Path, atimlar, gsr, t0=1800000000.0):

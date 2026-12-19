@@ -14,9 +14,11 @@
 #   GSR'da 3 mV, nabızda 1,5 BPM; z en fazla ±5), kartın bütün turları ortalanır ve
 #   0,33 × GSR z + 0,67 × nabız z ile birleştirilir. ŞÜPHELİ ≥ 0,43, YALAN ≥ 0,88. En yüksek
 #   skoru alan kart sistemin tahminidir; 5 kartta rastgele tahminin şansı %20'dir.
-#   Atım temizleme kuralı olcutler.py'deki ile aynıdır (backend'deki temiz_nabiz). Nabız
-#   ölçülemezse model yalnızca GSR sınırlarıyla (ŞÜPHELİ ≥ 0,62, YALAN ≥ 1,92) karar verir; bu
-#   karar nabız varken de ayrıca yazılır. --gizli verilince sonuç, kayıt klasörünün yanındaki
+#   Atım temizleme kuralı olcutler.py'deki ile aynıdır (backend'deki temiz_nabiz). Bir kartın
+#   bütün sorularında GSR ya da nabız ölçülemediyse test GEÇERSİZ sayılır ve tahmin verilmez
+#   (kartları farklı ölçülerle karşılaştırmak adil olmaz; sensör düzeltilip test yeniden yapılır).
+#   Yalnız GSR'a göre karar (ŞÜPHELİ ≥ 0,62, YALAN ≥ 1,92) bilgi olarak ayrıca yazılır.
+#   --gizli verilince sonuç, kayıt klasörünün yanındaki
 #   kart_testi_sonuclari.csv'ye bir satır olarak eklenir (aynı kayıt yeniden değerlendirilirse
 #   satırı güncellenir); böylece birkaç kişinin testi yan yana karşılaştırılır. Kullanım:
 #     .venv/bin/python -m kalite.kart_degerlendir                      en son kart testi kaydı
@@ -116,23 +118,29 @@ def kartlari_degerlendir(sorular: list[Soru]) -> list[KartSonucu]:
         diger = [s for s in sorular if s.kart != kart]
         gsr_z = _ortalama([_z(s.gsr, [d.gsr for d in diger], MIN_GSR_SAPMA, Z_SINIR, -Z_SINIR) for s in kendi])
         nabiz_z = _ortalama([_z(s.nabiz, [d.nabiz for d in diger], MIN_NABIZ_SAPMA, Z_SINIR, -Z_SINIR) for s in kendi])
-        if gsr_z is not None and nabiz_z is not None:
-            skor = AGIRLIK_GSR * gsr_z + AGIRLIK_NABIZ * nabiz_z
-            sinir = (SUPHELI, YALAN)
-        else:
-            skor = gsr_z
-            sinir = (SUPHELI_YALNIZ_GSR, YALAN_YALNIZ_GSR)
+        skor = AGIRLIK_GSR * gsr_z + AGIRLIK_NABIZ * nabiz_z if gsr_z is not None and nabiz_z is not None else None
         if skor is None:
             karar = "ölçülemedi"
-        elif skor >= sinir[1]:
+        elif skor >= YALAN:
             karar = "YALAN"
-        elif skor >= sinir[0]:
+        elif skor >= SUPHELI:
             karar = "ŞÜPHELİ"
         else:
             karar = "DOĞRU"
         sonuclar.append(KartSonucu(kart, len(kendi), _ortalama([s.gsr for s in kendi]),
                                    _ortalama([s.nabiz for s in kendi]), gsr_z, nabiz_z, skor, karar))
     return sorted(sonuclar, key=lambda k: (k.skor is None, -(k.skor or 0)))
+
+
+def gecersiz_nedeni(sonuclar: list[KartSonucu]) -> str | None:
+    eksik = []
+    for k in sonuclar:
+        yok = [ad for ad, z in (("GSR", k.gsr_z), ("nabız", k.nabiz_z)) if z is None]
+        if yok:
+            eksik.append(f"{k.kart}: {' ve '.join(yok)} ölçülemedi")
+    if not sonuclar:
+        return "sayılan soru yok"
+    return "; ".join(eksik) or None
 
 
 def kaydi_oku(klasor: Path) -> list[Soru]:
@@ -191,14 +199,15 @@ def ozet(klasor: Path, gizli: str) -> dict:
     sorular = kaydi_oku(klasor)
     sonuclar = kartlari_degerlendir(sorular)
     ayar = _ayarlar(klasor)
-    tahmin = next((k for k in sonuclar if k.skor is not None), None)
+    gecersiz = gecersiz_nedeni(sonuclar)
+    tahmin = None if gecersiz else sonuclar[0]
     gizli_sonuc = next((k for k in sonuclar if k.kart == gizli), None)
     nabiz_k, gsr_k = kalite_ozeti(klasor)
     return {
         "kayit": klasor.name, "mod": ayar.get("mod", "operator"), "cevap": ayar.get("cevap", "sesli"),
         "gizli": gizli, "sayilan_soru": len(sorular),
-        "model_tahmini": tahmin.kart if tahmin else "",
-        "model_sira": _sira(sonuclar, "skor", gizli) or "",
+        "model_tahmini": tahmin.kart if tahmin else "GEÇERSİZ",
+        "model_sira": "" if gecersiz else (_sira(sonuclar, "skor", gizli) or ""),
         "model_karar": gizli_sonuc.karar if gizli_sonuc else "",
         "gsr_sira": _sira(sonuclar, "gsr_z", gizli) or "",
         "gsr_karar": _karar(gizli_sonuc.gsr_z, (SUPHELI_YALNIZ_GSR, YALAN_YALNIZ_GSR)) if gizli_sonuc else "",
@@ -250,12 +259,13 @@ def rapor(klasor: Path, gizli: str | None = None) -> str:
             f"{_bicim(k.gsr_z, '+.2f'):>7} {_bicim(k.nabiz_z, '+.2f'):>8} {_bicim(k.skor, '+.2f'):>6}  {k.karar}{isaret}")
     tur_sayisi = ayar.get("tur_sayisi") or len({s.tur for s in sorular if s.tur > 0}) or "?"
     satirlar += ["", f"Skor = 0,33 × GSR z + 0,67 × nabız z ({tur_sayisi} turun ortalaması). ŞÜPHELİ ≥ 0,43, YALAN ≥ 0,88."]
-    tahmin = next((k for k in sonuclar if k.skor is not None), None)
-    if tahmin:
-        satirlar.append(f"Sistemin tahmini (en yüksek skor): {tahmin.kart}")
+    gecersiz = gecersiz_nedeni(sonuclar)
+    if gecersiz:
+        satirlar.append(f"TEST GEÇERSİZ, tahmin verilmez: {gecersiz}. GSR'ın ölçülememesi çoğunlukla değerin "
+                        "ESP32'nin 150 mV alt sınırında kırpılmasından, nabzınki kulak klipsinden olur. "
+                        "Sensörü düzeltip testi yeniden yapın.")
     else:
-        satirlar.append("Sistemin tahmini: yok. GSR hiçbir soruda ölçülemedi (çoğunlukla değer ESP32'nin "
-                        "150 mV alt sınırında kırpıldığı için); model GSR olmadan karar vermez.")
+        satirlar.append(f"Sistemin tahmini (en yüksek skor): {sonuclar[0].kart}")
     gsr_en = max((k for k in sonuclar if k.gsr_z is not None), key=lambda k: k.gsr_z, default=None)
     if gsr_en:
         satirlar.append(f"Yalnızca GSR'a göre: {gsr_en.kart} (GSR z {gsr_en.gsr_z:+.2f} → "
@@ -266,8 +276,8 @@ def rapor(klasor: Path, gizli: str | None = None) -> str:
         if sira is None:
             satirlar.append(f"'{gizli}' adlı kart soru listesinde yok; adını sorular.csv'deki gibi yazın.")
             return "\n".join(satirlar)
-        if sonuclar[sira - 1].skor is None:
-            satirlar.append("Gizlenen kartın model skoru yok.")
+        if gecersiz:
+            satirlar.append("Test geçersiz olduğu için gizlenen kartın sırası değerlendirilmez.")
         else:
             satirlar.append(f"Gizlenen kart {sira}. sırada ({len(sonuclar)} kart içinde). "
                             + ("TAHMİN DOĞRU." if sira == 1 else "Tahmin tutmadı."))

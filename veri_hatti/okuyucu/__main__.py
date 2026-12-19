@@ -20,10 +20,13 @@
 #   (ör. Arduino IDE'nin Seri Monitörü) ya da bağlantı koparsa okuyucu kapanmaz: birkaç saniyede
 #   bir yeniden dener ve durumu kayitlar/baglanti.json'a yazar (backend bunu Ayarlar ve Canlı
 #   Ölçüm'de gösterir). Bu seçenek olmadan eskisi gibi bağlanamayınca ya da bağlantı kopunca çıkar.
+#   Windows'ta başka bir program (ör. kalite/kart_testi.py) okuyucuyu CTRL_BREAK ile durdurur;
+#   okuyucu bunu Ctrl+C gibi karşılar, kaydı düzgün kapatır ve portu bırakır.
 
 import argparse
 import json
 import os
+import signal
 import sys
 import time
 from pathlib import Path
@@ -160,7 +163,13 @@ def _baglan(argumanlar, klasor: Path) -> SeriKaynak | None:
             time.sleep(YENIDEN_DENEME_SN)
 
 
+def _ctrl_break(*_) -> None:
+    raise KeyboardInterrupt
+
+
 def main(argv: list[str] | None = None) -> int:
+    if hasattr(signal, "SIGBREAK"):
+        signal.signal(signal.SIGBREAK, _ctrl_break)
     argumanlar = _argumanlari_oku(argv)
     saat = BilgisayarSaati()
     kayit_klasoru = Path(argumanlar.kayit_klasoru)
