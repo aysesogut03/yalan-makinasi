@@ -158,7 +158,12 @@ Kişinin telefonu: yalnızca yönerge, "+", kart, mola yazısı, bitiş yazısı
      kalitesi, 3 tur sonundaki tahmin, 5 tur sonundaki tahmin.
   e) Ham sinyaller veritabanına konmaz (çok büyük): kayıt klasöründe kalır, veritabanında
      yalnız klasör adı tutulur.
-Kayıtlar kişisel veridir: git'e gönderilmez (veri_hatti/kayitlar .gitignore'da).
+Kayıtlar kişisel veridir (nabız ve terleme = sağlık verisi): git'e gönderilmez
+(veri_hatti/kayitlar .gitignore'da; repo herkese açık).
+  - Geliştirirken gerçek kayıt gerekmez: sahte ESP (veri_hatti/simulator) gerçeğe benzer GSR ve
+    nabız üretir; "python3 baslat.py" sahte ESP ile açılır.
+  - Kabul testi (5. bölüm), kayıtların sahibinin bilgisayarında yapılır; kayıtlar paylaşılmaz.
+  - test_gunlugu.csv kişilerle ilgili notlar içerir, hiçbir yerde paylaşılmaz.
 
 Bugünkü dosyalar (her test için bir kayıt klasörü, veri_hatti/kayitlar/TARİH_SAAT/):
   olcumler.csv      t, seq, esp_ms, gsr_mv, ivme ve dönü (50 Hz)
