@@ -21,7 +21,6 @@ const DURUM_ETIKET: Record<string, string> = {
   telefon_bekleniyor: 'Telefon bekleniyor',
   hazir: 'Başlamaya hazır',
   kalibrasyon: 'Kalibrasyon',
-  on_kontrol_uyarisi: 'Sensör uyarısı',
   suruyor: 'Test sürüyor',
   bitis: 'Test bitti',
   degerlendiriliyor: 'Değerlendiriliyor',
@@ -166,7 +165,7 @@ const HazirlikFormu: React.FC<{ onAcildi: (t: EtkinKartTesti) => void }> = ({ on
   );
 };
 
-// --- Etkin test: telefon, ilerleme, ön kontrol uyarısı, bozuldu ---
+// --- Etkin test: telefon, ilerleme, bozuldu ---
 const EtkinTest: React.FC<{ test: EtkinKartTesti; onTest: (t: EtkinKartTesti) => void }> = ({ test, onTest }) => {
   const [hata, setHata] = useState('');
   const [bilgi, setBilgi] = useState('');
@@ -259,20 +258,6 @@ const EtkinTest: React.FC<{ test: EtkinKartTesti; onTest: (t: EtkinKartTesti) =>
             </span>
           </div>
         </section>
-      )}
-
-      {test.durum === 'on_kontrol_uyarisi' && test.on_kontrol && (
-        <div className="rounded-2xl border border-amber-200 bg-amber-50 px-5 py-4 text-xs text-amber-800">
-          <div className="mb-1 flex items-center gap-1.5 text-sm font-black"><AlertTriangle size={16} /> Sensör ön kontrolünde sorun var</div>
-          <ul className="list-disc space-y-0.5 pl-5">{test.on_kontrol.sorunlar.map((s) => <li key={s}>{s}</li>)}</ul>
-          <p className="mt-2">Sensörü düzeltip devam edin ya da testi durdurun.</p>
-          <div className="mt-3 flex gap-2">
-            <button onClick={() => void yap(() => kartTestiService.onKontrol(true), 'Devam edilemedi.')} disabled={bekliyor}
-                    className="rounded-lg bg-amber-600 px-3 py-1.5 font-bold text-white hover:bg-amber-700 cursor-pointer disabled:opacity-50">Yine de devam</button>
-            <button onClick={() => void yap(() => kartTestiService.onKontrol(false), 'Durdurulamadı.')} disabled={bekliyor}
-                    className="rounded-lg bg-white px-3 py-1.5 font-bold text-amber-800 ring-1 ring-amber-300 hover:bg-amber-100 cursor-pointer disabled:opacity-50">Durdur</button>
-          </div>
-        </div>
       )}
 
       {['kalibrasyon', 'suruyor'].includes(test.durum) && (
@@ -427,6 +412,8 @@ export const KartTesti: React.FC<{ onDurum?: (durum: BaglantiDurumu) => void }> 
     if (sonDurum === 'bitti' && test) {
       setSeciliId(test.kayit_id);
       listeyiYukle();
+    } else if (sonDurum && BITMIS.includes(sonDurum)) {
+      listeyiYukle();
     }
   }, [sonDurum, test?.kayit_id, listeyiYukle]);
 
@@ -460,7 +447,7 @@ export const KartTesti: React.FC<{ onDurum?: (durum: BaglantiDurumu) => void }> 
     if (s.gsr != null) setGsrGecmis((g) => [...g.slice(-(GECMIS_UZUNLUK - 1)), s.gsr as number]);
     if (s.heartRate != null && !s.nabiz_kesik) setNabizGecmis((g) => [...g.slice(-(GECMIS_UZUNLUK - 1)), s.heartRate as number]);
   }, [etkin?.sinyal]);
-  const grafikDurumu = etkin && ['kalibrasyon', 'on_kontrol_uyarisi', 'suruyor', 'bitis'].includes(etkin.durum) ? etkin.kayit_id : null;
+  const grafikDurumu = etkin && ['kalibrasyon', 'suruyor', 'bitis'].includes(etkin.durum) ? etkin.kayit_id : null;
   useEffect(() => {
     if (!grafikDurumu) {
       setCanliSinyal(null);
@@ -551,9 +538,21 @@ export const KartTesti: React.FC<{ onDurum?: (durum: BaglantiDurumu) => void }> 
       ) : (
         <>
           {test && ['iptal', 'hata'].includes(test.durum) && !seciliId && (
-            <div className="rounded-2xl border border-gray-200 bg-gray-50 px-4 py-3 text-xs text-gray-600">
-              Son test ({test.kisi_kodu}) {test.durum === 'iptal' ? 'durduruldu' : `hatayla bitti: ${test.hata ?? ''}`}; sonuçlanmadı.
-            </div>
+            test.durum === 'iptal' && test.on_kontrol && test.on_kontrol.sorunlar.length > 0 ? (
+              <div className="rounded-2xl border border-amber-200 bg-amber-50 px-5 py-4 text-xs text-amber-800">
+                <div className="mb-1 flex items-center gap-1.5 text-sm font-black">
+                  <AlertTriangle size={16} /> Son test ({test.kisi_kodu}) sensör ön kontrolündeki sorun yüzünden durduruldu
+                </div>
+                <ul className="list-disc space-y-0.5 pl-5">
+                  {test.on_kontrol.sorunlar.map((sorun) => <li key={sorun}>{sorun}</li>)}
+                </ul>
+                <p className="mt-2 font-semibold">Sensörü düzeltip testi yeniden başlatın.</p>
+              </div>
+            ) : (
+              <div className="rounded-2xl border border-gray-200 bg-gray-50 px-4 py-3 text-xs text-gray-600">
+                Son test ({test.kisi_kodu}) {test.durum === 'iptal' ? 'durduruldu' : `hatayla bitti: ${test.hata ?? ''}`}; sonuçlanmadı.
+              </div>
+            )
           )}
           {!seciliId && <HazirlikFormu onAcildi={(t) => { setTest(t); setGsrGecmis([]); setNabizGecmis([]); }} />}
 
@@ -583,6 +582,16 @@ export const KartTesti: React.FC<{ onDurum?: (durum: BaglantiDurumu) => void }> 
               )}
               {sonuc ? (
                 <KartTestiSonucu sonuc={sonuc} gizli={secili.gizli_kart} onGizli={(k) => void gizliDegisti(k)} bekliyor={bekliyor} />
+              ) : secili.on_kontrol && secili.on_kontrol.sorunlar.length > 0 ? (
+                <div className="rounded-2xl border border-amber-200 bg-amber-50 px-5 py-4 text-xs text-amber-800">
+                  <div className="mb-1 flex items-center gap-1.5 text-sm font-black">
+                    <AlertTriangle size={16} /> Sensör ön kontrolündeki sorun yüzünden durduruldu
+                  </div>
+                  <ul className="list-disc space-y-0.5 pl-5">
+                    {secili.on_kontrol.sorunlar.map((sorun) => <li key={sorun}>{sorun}</li>)}
+                  </ul>
+                  <p className="mt-2 font-semibold">Sensörü düzeltip testi yeniden başlatın.</p>
+                </div>
               ) : (
                 <div className="rounded-2xl border border-gray-200 bg-gray-50 px-4 py-3 text-xs text-gray-600">
                   Bu test sonuçlanmamış ({secili.durum}).

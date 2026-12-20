@@ -1,31 +1,26 @@
-// YALAN MAKİNESİ (POLİGRAF) - v7.5 (v7.4 + Grove kulak klipsi nabız sensörü desteği)
+// YALAN MAKİNESİ (POLİGRAF) - v8.3 (Yalnızca ölçüm ve veri aktarımı)
 //
-// KULLANIM (canlı takip ekranında):
-//   BOOT butonuna KISA bas  -> soruyu sorduğun an bas. Sorudan önceki 5 sn ile
-//                              sonraki 12 sn karşılaştırılır, sonuç ekranda çıkar.
-//   BOOT butonunu 2 sn BASILI tut -> yeniden kalibrasyon.
-// Donanım: ESP32 Shield + ILI9341 + MAX30102 + GSR
+// AMAÇ: ESP32 yalnızca sensörleri okur, seri porttan gönderir ve ekranda canlı
+//       ölçümleri gösterir. Karar/yorum (stres, yalan, kalibrasyon, soru) PC tarafındadır.
+// Donanım: ESP32 Shield + ILI9341 + Grove kulak klipsi (veya MAX30102) + GSR
 //
-// v6'ya göre değişenler (nabız sapmalarının sebepleri ve çözümleri):
-//  1) Sensör artık ayrı bir FreeRTOS görevinde (çekirdek 0) her 5 ms'de okunuyor.
-//     MAX30105 kütüphanesinin iç tamponu sadece 4 örnek tutar; ekran çizimi
-//     döngüyü 80 ms'den fazla bekletince örnekler sessizce kayboluyordu.
-//  2) Atım zamanı millis() ile değil ÖRNEK SAYACI ile ölçülüyor (50 Hz = 20 ms).
-//     Eskiden ekran çizerken biriken örnekler aynı millis() değerini alıyor,
-//     atım aralıkları 20-80 ms titriyordu (75 BPM'de ±5 BPM sapma).
-//  3) Pencere 0.6 sn'den 2 sn'ye çıktı. 0.6 sn bir kalp atışından kısaydı;
-//     atımlar arasındaki düz kısımda eşik çöküyor, gürültü atım sayılıyordu.
-//  4) Türev yerine bant geçiren filtre + tepe arama + parabolik interpolasyon.
-//  5) Atım aralığı doğrulaması: medyandan %30'dan fazla sapan aralık reddedilir
-//     (kaçırılan atım / sahte atım), ardışık 4 ret olursa geçmiş sıfırlanır.
-//  6) BPM başlangıçta 75'e sabitlenmiyor; yeterli atım yoksa "--" gösterilir.
-//  7) Kalibrasyon 15 sn (ilk 5 sn ısınma) ve sadece kaliteli ölçümlerin ortalaması.
-//  8) Parmak yerleşirken otomatik LED gücü (sensör doygunluğa girmesin).
-//  9) GSR ortalamalı + filtreli okunuyor, karar 1 sn sürmeden değişmiyor.
-// 10) Seri porttaki "B" satırları artık GERÇEK algılanan atımlar.
+// v8.1: ekran 180 derece döndürüldü, yeni tasarım, GSR grafiği otomatik ölçekli
+// v8.2: nabız grafiği yeniden atım atım dalga (v7.5 gibi)
+// v8.3: nabız dalgası tam genişlik 12.6 sn (v7.5 gibi), sayılan atım yeşil, atılan sinyal kırmızı işaret, ATIM/ATILAN sayaçları, GSR grafiği aynı hızda
 //
-// NOT: "S" satırındaki ivme/jiroskop ve ekrandaki nefes dalgası hâlâ SİMÜLE
-//      (sabit 16 nefes/dk sinüs). Gerçek sensör eklenince değiştirilmeli.
+// v7.5'ten farkları:
+//  1) BEKLIYOR ve ESP içi 15 sn KALIBRASYON durumları kaldırıldı; açılıştan hemen sonra
+//     I satırının ardından S ve B satırları kesintisiz akar (nabız/elektrot yoksa bile).
+//  2) Olay satırları eklendi (E,seq,ms,KOD): nabız 2.5 sn gelmezse NABIZ_YOK, geri
+//     gelince NABIZ_GELDI; GSR açık devre (~1900 mV üstü) olunca GSR_ACIK, düzelince
+//     GSR_GELDI (aynı kod arka arkaya tekrarlanmaz).
+//  3) TESHIS 0 yapıldı; '#' ile başlayan teşhis satırları gönderilmiyor.
+//  4) S satırındaki sahte ivme/jiroskop alanları (ax,ay,az,gx,gy,gz) 0 gönderiliyor.
+//  5) Ekran sadeleştirildi: stres/yalan/kalibrasyon/soru yazıları kaldırıldı; yalnızca
+//     NABIZ (BPM + ~10 sn grafik) ve GSR (mV + ~10 sn grafik) parça parça güncelleniyor.
+//  6) BOOT soru düğmesi ve SoruDurumu / soru sonucu mantığı kaldırıldı.
+//  7) Ölçüm çekirdeğine (GSR 8x/EMA 0.05, KulakDedektoru, kulakGorevi, sensorGorevi,
+//     50 Hz döngü ve I/S/B protokol biçimleri) dokunulmadı.
 
 #include <SPI.h>
 #include <Wire.h>
@@ -38,7 +33,7 @@
 #define TFT_DC    14
 #define TFT_RST   4
 
-// --- SENSÖR VE BUTON PİNLERİ ---
+// --- SENSÖR PİNLERİ ---
 #define GSR_PIN   34
 
 // --- NABIZ SENSÖRÜ SEÇİMİ ---
@@ -46,22 +41,57 @@
 #define SENSOR_KULAK    2          // Grove Ear-clip (her atımda dijital HIGH darbe)
 #define SENSOR_TIPI     SENSOR_KULAK
 #define KULAK_PIN       27         // klips alıcısının SIG (sarı) kablosu
-#define BOOT_BTN  0
 
-// --- VERİ HATTI PROTOKOLÜ (v1) AYARLARI ---
-#define OLCUM_HZ   50
-#define IVME_1G    16384.0
-#define GYRO_1DPS  131.0
-#define TABAN_EGIM 8.0
-#define NEFES_EGIM 1.5
+// --- VERİ HATTI PROTOKOLÜ (v1) VE OLAY AYARLARI ---
+#define OLCUM_HZ          50
+#define EKRAN_ARALIGI_MS  200
+#define NABIZ_YOK_MS      2500     // bu süreden uzun atım gelmezse NABIZ_YOK olayı
+#define GSR_ACIK_ESIK_MV  1900.0f  // elektrot açık devre üst eşiği (mV); bu modülde açık devre ~1955 mV
+#define GSR_GELDI_ESIK_MV 1850.0f  // elektrot geri dönüş alt eşiği (50 mV histerezis)
 
-#define EKRAN_ARALIGI_MS 200
-#define DALGA_ARALIGI_MS 40
-#define KALIBRASYON_MS   15000
-#define ISINMA_MS        5000
+// --- EKRAN GRAFİK YERLEŞİMİ VE RENKLERİ (320x240, yatay) ---
+#define RENK_ARKA          0x0863   // koyu lacivert/siyah arka plan
+#define RENK_UST_BAR       0x10E6   // üst başlık şeridi
+#define RENK_GRAF_ARKA     0x0042   // grafik içi koyu zemin
+#define RENK_IZGARA        0x2189   // ince çerçeve ve orta çizgi
+#define RENK_METIN_SOLUK   0x8D17   // ikincil bilgi yazısı
+#define RENK_NABIZ         0x07FF   // camgöbeği (NABIZ vurgusu)
+#define RENK_NABIZ_CERCEVE 0x04B5   // NABIZ grafik çerçevesi
+#define RENK_GSR           0xFDC4   // sarı/turuncu (GSR vurgusu)
+#define RENK_GSR_CERCEVE   0xABA3   // GSR grafik çerçevesi
+#define RENK_YESIL         0x374E   // VERI AKIYOR ve sayılan atım
+#define RENK_KIRMIZI       0xFA28   // uyarı, atılan sinyal ve kalp atımı
+#define RENK_KALP_SONUK    0x3905   // sönük kalp simgesi
 
-// 1 = seri porta saniyede bir '#' ile başlayan teşhis satırı yazar (sorun bulunca 0 yapın)
-#define TESHIS 1
+#define UST_BAR_H          26
+
+#define GRAF_X             2
+#define GRAF_W             316      // tam genişlik: 40 ms/px -> 12.64 sn pencere
+#define GRAF_BOSLUK_PX     3        // kayan çizginin önünde silinen sütun sayısı
+
+#define NABIZ_SATIR_Y      28
+#define NABIZ_KALP_X       77
+#define NABIZ_KALP_Y       45
+#define NABIZ_GRAF_Y       64
+#define NABIZ_GRAF_H       70
+#define NABIZ_ISARET_Y     (NABIZ_GRAF_Y + 7)
+#define NABIZ_TEPE_Y       (NABIZ_GRAF_Y + 14)
+#define NABIZ_TABAN_Y      (NABIZ_GRAF_Y + NABIZ_GRAF_H - 6)
+
+#define GSR_SATIR_Y        139
+#define GSR_GRAF_Y         175
+#define GSR_GRAF_H         62
+
+#define SAYAC_PENCERE_SN   60       // ATIM ve ATILAN sayaçları için son 60 sn
+#define TEPE_ONAY_MS       200      // tepe başlangıcından sonra atım sayacı bekleme süresi
+
+#define GSR_BOS            (-1)
+#define GSR_MIN_ARALIK     40       // otomatik ölçek en az 40 mV aralık
+#define GSR_OLCEK_ARALIK_MS 1000    // tam grafik yeniden çizimi en çok saniyede bir
+#define KALP_YANMA_MS      150      // her atımda kalp kırmızı yanma süresi
+
+// 1 = seri porta saniyede bir '#' ile başlayan teşhis satırı yazar (normalde 0)
+#define TESHIS 0
 
 // =========================================================================
 // ==== ALGORITMA BASLANGIC ====  (Arduino'ya bağımlı değil, PC'de test edilebilir)
@@ -359,9 +389,6 @@ Adafruit_ILI9341 tft = Adafruit_ILI9341(TFT_CS, TFT_DC, TFT_RST);
 MAX30105 particleSensor;
 NabizDedektoru dedektor;
 
-enum SistemDurumu { BEKLIYOR, KALIBRASYON, CANLI_TAKIP };
-SistemDurumu durum = BEKLIYOR;
-
 // --- SENSÖR GÖREVİ İLE PAYLAŞILAN DURUM ---
 struct NabizOzeti {
   uint32_t ir;
@@ -388,114 +415,55 @@ NabizOzeti ozetAl() {
   return o;
 }
 
-// --- ÇİZİM VE HESAPLAMA DEĞİŞKENLERİ ---
-int xPos = 0;
-int prevBreathY = 55;
-unsigned long startTime = 0;
-int baseBpm = 75;
-int baseGsr = 0;
-bool kalibrasyonZayif = false;
-int gercekNefesDk = 16;
-
-float bpmToplam = 0, bpmKareToplam = 0; int bpmAdet = 0;
-uint32_t sonKalAtim = 0;
-float bpmDogalSapma = 0;          // kişinin dinlenirken nefesle oluşan doğal oynaması (std)
-float esikYuksek = 82, esikYalan = 90;
-long gsrToplam = 0;  int gsrAdet = 0;
-
+// --- GSR VE PROTOKOL / OLAY / EKRAN DEĞİŞKENLERİ ---
 float gsrHamF = -1, gsrMvF = -1;
-int gosterilenSeviye = 0, adaySeviye = 0, adaySayac = 0;
 
-// --- SORU-TEPKİ MODU ---
-#define SORU_ONCE_MS     5000    // sorudan önceki bu süre "sakin hâl" sayılır
-#define SORU_SURE_MS     12000   // sorudan sonra tepki bu süre boyunca izlenir
-#define SONUC_GOSTER_MS  8000    // sonuç ekranda bu kadar kalır
-#define NABIZ_TEPKI_MIN  6.0f    // en az bu kadar BPM artışı = nabız tepkisi
-#define GSR_TEPKI_MIN    5       // en az bu kadar GSR (yüzde puan) artışı = GSR tepkisi
-
-const int ATIM_GECMIS = 64;
-float atimBpm[ATIM_GECMIS];
-unsigned long atimMs[ATIM_GECMIS];
-int atimIdx = 0, atimDolu = 0;
-uint32_t sonGorulenAtim = 0;
-const int GSR_GECMIS = 15;       // 200 ms'de bir -> son 3 sn
-int gsrGecmis[GSR_GECMIS];
-int gsrIdx = 0, gsrDolu = 0;
-
-enum SoruDurumu { SORU_YOK, SORU_AKTIF, SORU_SONUC };
-SoruDurumu soru = SORU_YOK;
-unsigned long soruMs = 0, sonucMs = 0;
-float soruOnceBpm = 0, soruOnceGsr = 0, soruMaxArtis = 0;
-int soruMaxGsrArtis = 0, soruNo = 0, sonucSeviye = 0;
-bool soruSinyalVar = false;
-
-bool butonBasili = false, uzunBasmaIslendi = false;
-unsigned long butonBasMs = 0;
-
-void soruSifirla(uint32_t atimSayaci) {
-  soru = SORU_YOK; atimIdx = atimDolu = 0; gsrIdx = gsrDolu = 0;
-  sonGorulenAtim = atimSayaci;
-}
-
-// Son k atımın anlık BPM ortalaması (tek atımlık titremeyi azaltmak için k=3)
-float sonAtimlarOrt(int k) {
-  if (atimDolu == 0) return 0;
-  if (k > atimDolu) k = atimDolu;
-  float t = 0;
-  for (int i = 1; i <= k; i++) t += atimBpm[(atimIdx - i + ATIM_GECMIS) % ATIM_GECMIS];
-  return t / k;
-}
-
-// Sorudan önceki SORU_ONCE_MS içindeki atımların ortalaması
-float sorudanOnceBpm(unsigned long simdi) {
-  float t = 0; int n = 0;
-  for (int i = 1; i <= atimDolu; i++) {
-    int j = (atimIdx - i + ATIM_GECMIS) % ATIM_GECMIS;
-    if (simdi - atimMs[j] > SORU_ONCE_MS) break;
-    t += atimBpm[j]; n++;
-  }
-  if (n < 3) return sonAtimlarOrt(5);
-  return t / n;
-}
-
-float sonGsrOrt() {
-  if (gsrDolu == 0) return 0;
-  long t = 0;
-  for (int i = 0; i < gsrDolu; i++) t += gsrGecmis[i];
-  return (float)t / gsrDolu;
-}
-
-void soruBaslat(unsigned long simdi) {
-  soruNo++;
-  soru = SORU_AKTIF;
-  soruMs = simdi;
-  soruOnceBpm = sorudanOnceBpm(simdi);
-  soruOnceGsr = sonGsrOrt();
-  soruMaxArtis = -99; soruMaxGsrArtis = -99;
-  soruSinyalVar = false;
-  Serial.printf("# SORU %d BASLADI: once_bpm=%.1f once_gsr=%.0f\n", soruNo, soruOnceBpm, soruOnceGsr);
-}
-
-void soruBitir(unsigned long simdi) {
-  float nabizEsik = max(NABIZ_TEPKI_MIN, 1.5f * bpmDogalSapma);
-  bool nabizTepki = soruSinyalVar && soruMaxArtis >= nabizEsik;
-  bool gsrTepki = soruMaxGsrArtis >= GSR_TEPKI_MIN;
-  sonucSeviye = (nabizTepki ? 1 : 0) + (gsrTepki ? 1 : 0);
-  soru = SORU_SONUC;
-  sonucMs = simdi;
-  Serial.printf("# SORU %d SONUC: once_bpm=%.1f max_artis=%+.1f (esik %.1f) once_gsr=%.0f max_gsr_artis=%+d nabiz_tepki=%d gsr_tepki=%d -> %s\n",
-                soruNo, soruOnceBpm, soruMaxArtis, nabizEsik, soruOnceGsr, soruMaxGsrArtis,
-                nabizTepki, gsrTepki, sonucSeviye == 2 ? "GUCLU TEPKI" : sonucSeviye == 1 ? "TEPKI" : "TEPKI YOK");
-}
-
-// --- PROTOKOL VE ZAMANLAYICI DEĞİŞKENLERİ ---
 unsigned long seq = 0;
-unsigned long sonDonguMs = 0;
-float nefesFazi = 0;
 unsigned long sonEkranMs = 0;
-unsigned long sonDalgaMs = 0;
-unsigned long parmakAlgilamaMs = 0;
-unsigned long parmakCekildiMs = 0;
+bool ilkEkranCizildi = false;
+
+uint32_t sonAtimSayaci = 0;
+unsigned long sonAtimMs = 0;
+bool nabizYok = false;
+bool gsrAcik = false;
+
+uint8_t grafAdimFaz = 0;
+int nabizGrafX = 0;
+int gsrGrafX = 0;
+int gsrSonX = -1;
+int oncekiNabizY = -1;
+int oncekiGsrY = -1;
+int sonNabizMod = -1;
+int sonGosterilenBpm = -1;
+int sonGsrMod = -1;
+int sonGosterilenGsr = -1;
+
+unsigned long sonEkranSn = 0xFFFFFFFFUL;
+uint32_t ekranSonAtimSayaci = 0;
+unsigned long kalpBitisMs = 0;
+int sonKalpDurum = -1;
+
+uint32_t takipAtimSayaci = 0;
+bool oncekiDalgaYuksek = false;
+bool tepeBekliyor = false;
+unsigned long tepeBasMs = 0;
+int tepeBasX = 0;
+bool yesilIsaretBekliyor = false;
+int yesilIsaretX = 0;
+bool kirmiziIsaretBekliyor = false;
+int kirmiziIsaretX = 0;
+
+uint8_t atimKova[SAYAC_PENCERE_SN];
+uint8_t atilanKova[SAYAC_PENCERE_SN];
+unsigned long sonKovaSn = 0;
+int sonGosterilenAtim60 = -1;
+int sonGosterilenAtilan60 = -1;
+
+int16_t gsrGecmis[GRAF_W];
+int gsrOlcekMin = 0;
+int gsrOlcekMax = 2000;
+bool gsrOlcekHazir = false;
+unsigned long sonGsrOlcekMs = 0;
 
 // =========================================================================
 // SENSÖR GÖREVİ (Çekirdek 0) - ekran ne kadar yavaş olursa olsun örnek kaçmaz
@@ -633,110 +601,548 @@ void gsrGuncelle() {
   if (gsrHamF < 0) { gsrHamF = ham; gsrMvF = mv; }
   else { gsrHamF += (ham - gsrHamF) * 0.05f; gsrMvF += (mv - gsrMvF) * 0.05f; }
 }
-int gsrYuzde() { return constrain(map((long)gsrHamF, 4095, 1000, 0, 100), 0, 100); }
-
 // --- VERİ HATTI PROTOKOLÜ (v1) ---
 void bilgiGonder() { Serial.printf("I,%lu,%lu,v=1,hz=%d,acc=2,gyro=250\n", seq++, millis(), OLCUM_HZ); }
-void olcumGonder(int gsrMv, int nefesDk) {
-  float egim = radians(TABAN_EGIM + NEFES_EGIM * sin(nefesFazi));
-  float egimHizi = NEFES_EGIM * 2 * PI * (nefesDk / 60.0) * cos(nefesFazi);
-  int ax = round(sin(egim) * IVME_1G);
-  int az = round(cos(egim) * IVME_1G);
-  int gy = round(egimHizi * GYRO_1DPS);
-  Serial.printf("S,%lu,%lu,%d,%d,0,%d,0,%d,0\n", seq++, millis(), gsrMv, ax, az, gy);
+void olcumGonder(int gsrMv) {
+  Serial.printf("S,%lu,%lu,%d,0,0,0,0,0,0\n", seq++, millis(), gsrMv);
 }
-// Gerçek algılanan atımları gönder (eskiden BPM'den hesaplanan sahte atımlardı)
-void atimlariGonder(bool gonder) {
+// Gerçek algılanan atımları gönder
+void atimlariGonder() {
   uint32_t t;
   while (xQueueReceive(atimKuyrugu, &t, 0) == pdTRUE) {
-    if (gonder) Serial.printf("B,%lu,%lu\n", seq++, (unsigned long)t);
+    Serial.printf("B,%lu,%lu\n", seq++, (unsigned long)t);
   }
+}
+void olayGonder(const char *kod) {
+  Serial.printf("E,%lu,%lu,%s\n", seq++, millis(), kod);
 }
 void donguyuBekle(unsigned long donguBasi) {
   while (millis() - donguBasi < 1000 / OLCUM_HZ) delay(1);
 }
 
-const char *kaliteYazisi(const NabizOzeti &n) {
-  if (!n.parmak) return "YOK  ";
-  if (!n.yerlesti) return "BEKLE";
-  if (!n.gecerli || n.kalite < 40) return "ZAYIF";
-  if (n.kalite < 75) return "ORTA ";
-  return "IYI  ";
+// --- EKRAN TASARIMI (tam genişlik 12.6 sn dalga + atım/atılan takibi + GSR) ---
+void kalpCiz(int cx, int cy, uint16_t renk) {
+  tft.fillCircle(cx - 3, cy - 2, 3, renk);
+  tft.fillCircle(cx + 3, cy - 2, 3, renk);
+  tft.fillTriangle(cx - 6, cy - 1, cx + 6, cy - 1, cx, cy + 6, renk);
 }
 
-// --- EKRAN TASARIMLARI ---
-void baslatEkraniniCiz() {
-  tft.fillScreen(ILI9341_BLACK);
-  tft.fillRoundRect(35, 35, 250, 85, 12, ILI9341_BLUE);
-  tft.drawRoundRect(35, 35, 250, 85, 12, ILI9341_WHITE);
-  tft.setTextColor(ILI9341_WHITE);
-  tft.setTextSize(3);
-  tft.setCursor(65, 65);
-  tft.print("SISTEM HAZIR");
-  tft.setTextColor(ILI9341_GREEN);
-  tft.setTextSize(2);
-  tft.setCursor(25, 145);
-#if SENSOR_TIPI == SENSOR_KULAK
-  tft.print(" Kulak Klipsini Takin,");
-#else
-  tft.print("Baslatmak Icin Parmagi");
-#endif
-  tft.setCursor(45, 175);
-#if SENSOR_TIPI == SENSOR_KULAK
-  tft.print("Nabiz Gelince Baslar");
-#else
-  tft.print("Nabiz Sensorune Koyun");
-#endif
+void kirmiziXSembolCiz(int cx, int cy, int r) {
+  tft.drawLine(cx - r, cy - r, cx + r, cy + r, RENK_KIRMIZI);
+  tft.drawLine(cx - r + 1, cy - r, cx + r, cy + r - 1, RENK_KIRMIZI);
+  tft.drawLine(cx - r, cy + r, cx + r, cy - r, RENK_KIRMIZI);
+  tft.drawLine(cx - r + 1, cy + r, cx + r, cy - r + 1, RENK_KIRMIZI);
+}
+
+void yesilIsaretCiz(int x) {
+  tft.fillCircle(GRAF_X + x, NABIZ_ISARET_Y, 3, RENK_YESIL);
+}
+
+void kirmiziIsaretCiz(int x) {
+  kirmiziXSembolCiz(GRAF_X + x, NABIZ_ISARET_Y, 3);
+}
+
+void sayacZamanIlerlet(unsigned long simdi) {
+  unsigned long simdiSn = simdi / 1000UL;
+  if (simdiSn <= sonKovaSn) return;
+  unsigned long fark = simdiSn - sonKovaSn;
+  if (fark >= SAYAC_PENCERE_SN) {
+    for (int i = 0; i < SAYAC_PENCERE_SN; i++) {
+      atimKova[i] = 0;
+      atilanKova[i] = 0;
+    }
+  } else {
+    for (unsigned long s = sonKovaSn + 1; s <= simdiSn; s++) {
+      int idx = (int)(s % SAYAC_PENCERE_SN);
+      atimKova[idx] = 0;
+      atilanKova[idx] = 0;
+    }
+  }
+  sonKovaSn = simdiSn;
+}
+
+void sayacAtimEkle(unsigned long simdi, uint32_t adet) {
+  sayacZamanIlerlet(simdi);
+  int idx = (int)(sonKovaSn % SAYAC_PENCERE_SN);
+  uint32_t yeni = (uint32_t)atimKova[idx] + adet;
+  atimKova[idx] = (yeni > 255) ? 255 : (uint8_t)yeni;
+}
+
+void sayacAtilanEkle(unsigned long simdi, uint32_t adet) {
+  sayacZamanIlerlet(simdi);
+  int idx = (int)(sonKovaSn % SAYAC_PENCERE_SN);
+  uint32_t yeni = (uint32_t)atilanKova[idx] + adet;
+  atilanKova[idx] = (yeni > 255) ? 255 : (uint8_t)yeni;
+}
+
+int sayacToplam(const uint8_t *kova) {
+  int top = 0;
+  for (int i = 0; i < SAYAC_PENCERE_SN; i++) top += kova[i];
+  return top;
+}
+
+// 50 Hz'de çalışır: n.atimSayaci artışlarını (yeşil) ve 200 ms içinde sayılmayan tepeleri (kırmızı) izler
+void nabizOlayTakip(const NabizOzeti &n, unsigned long simdi) {
+  sayacZamanIlerlet(simdi);
+
+  uint32_t yeniAtim = 0;
+  if (n.atimSayaci > takipAtimSayaci) {
+    yeniAtim = n.atimSayaci - takipAtimSayaci;
+    takipAtimSayaci = n.atimSayaci;
+  }
+
+  bool dalgaYuksek = false;
+  if (n.parmak && n.yerlesti) {
+    if (n.genlik > 0.0f) dalgaYuksek = (n.dalga > n.orta + 0.25f * n.genlik);
+    else                 dalgaYuksek = (n.dalga > 0.5f);
+  }
+  bool yeniTepe = dalgaYuksek && !oncekiDalgaYuksek;
+  oncekiDalgaYuksek = dalgaYuksek;
+
+  if (tepeBekliyor && (yeniTepe || (simdi - tepeBasMs >= TEPE_ONAY_MS))) {
+    if (yeniAtim == 0 || yeniTepe) {
+      tepeBekliyor = false;
+      sayacAtilanEkle(simdi, 1);
+      if (kirmiziIsaretBekliyor) kirmiziIsaretCiz(kirmiziIsaretX);
+      kirmiziIsaretX = constrain(tepeBasX + 1, 3, GRAF_W - 4);
+      kirmiziIsaretBekliyor = true;
+    }
+  }
+
+  if (yeniAtim > 0) {
+    sayacAtimEkle(simdi, yeniAtim);
+    int isaretBasX = yeniTepe ? nabizGrafX : (tepeBekliyor ? tepeBasX : nabizGrafX);
+    tepeBekliyor = false;
+    if (yesilIsaretBekliyor) yesilIsaretCiz(yesilIsaretX);
+    yesilIsaretX = constrain(isaretBasX + 1, 3, GRAF_W - 4);
+    yesilIsaretBekliyor = true;
+  } else if (yeniTepe) {
+    tepeBekliyor = true;
+    tepeBasMs = simdi;
+    tepeBasX = nabizGrafX;
+  }
+}
+
+int gsrDegerToY(int mv) {
+  int alt = gsrOlcekMin;
+  int ust = (gsrOlcekMax > gsrOlcekMin) ? gsrOlcekMax : (gsrOlcekMin + GSR_MIN_ARALIK);
+  return map(constrain(mv, alt, ust), alt, ust, GSR_GRAF_Y + GSR_GRAF_H - 4, GSR_GRAF_Y + 3);
+}
+
+void gsrAralikCiz(int alt, int ust) {
+  char buf[20];
+  if (gsrOlcekHazir) {
+    snprintf(buf, sizeof(buf), "%d-%d mV", alt, ust);
+  } else {
+    snprintf(buf, sizeof(buf), "--");
+  }
+  int temizW = 92;
+  int temizX = GRAF_X + GRAF_W - temizW;
+  tft.fillRect(temizX, GSR_SATIR_Y + 19, temizW, 8, RENK_ARKA);
+  tft.setTextSize(1);
+  tft.setTextColor(RENK_METIN_SOLUK, RENK_ARKA);
+  int yaziW = (int)strlen(buf) * 6;
+  tft.setCursor(GRAF_X + GRAF_W - yaziW, GSR_SATIR_Y + 19);
+  tft.print(buf);
+}
+
+void gsrGrafYenidenCiz() {
+  int ortaY = GSR_GRAF_Y + GSR_GRAF_H / 2;
+  tft.fillRect(GRAF_X, GSR_GRAF_Y, GRAF_W, GSR_GRAF_H, RENK_GRAF_ARKA);
+  tft.drawFastHLine(GRAF_X, ortaY, GRAF_W, RENK_IZGARA);
+
+  if (gsrSonX < 0) {
+    oncekiGsrY = -1;
+    return;
+  }
+
+  int prevY = -1;
+  for (int i = 0; i < GRAF_W; i++) {
+    int ileride = (i - gsrSonX + GRAF_W) % GRAF_W;
+    if (ileride >= 1 && ileride <= GRAF_BOSLUK_PX) {
+      prevY = -1;
+      continue;
+    }
+    if (gsrGecmis[i] == GSR_BOS) {
+      prevY = -1;
+      continue;
+    }
+    int y = gsrDegerToY(gsrGecmis[i]);
+    int currX = GRAF_X + i;
+    if (i == 0 || prevY < 0) {
+      tft.drawFastVLine(currX, y, 2, RENK_GSR);
+    } else {
+      int yTop = (y < prevY) ? y : prevY;
+      int yBot = (y > prevY) ? y : prevY;
+      int h = (yBot - yTop) + 2;
+      if (yBot - yTop > 2) {
+        tft.fillRect(currX - 1, yTop, 2, h, RENK_GSR);
+      } else {
+        tft.drawFastVLine(currX, yTop, h, RENK_GSR);
+      }
+    }
+    prevY = y;
+  }
+  oncekiGsrY = (gsrGecmis[gsrSonX] == GSR_BOS) ? -1 : gsrDegerToY(gsrGecmis[gsrSonX]);
 }
 
 void anaArayuzuCiz() {
-  tft.fillScreen(ILI9341_BLACK);
-  tft.setTextColor(ILI9341_WHITE);
+  tft.fillScreen(RENK_ARKA);
+
+  // 1) Üst başlık şeridi
+  tft.fillRect(0, 0, 320, UST_BAR_H, RENK_UST_BAR);
+  tft.drawFastHLine(0, UST_BAR_H, 320, RENK_IZGARA);
+
   tft.setTextSize(2);
-  tft.drawLine(0, 105, 320, 105, ILI9341_WHITE);
-  tft.setCursor(10, 115); tft.print("NABIZ:");
-  tft.drawRect(10, 135, 300, 20, ILI9341_WHITE);
-  tft.setCursor(10, 165); tft.print("STRES:");
-  tft.drawRect(10, 185, 300, 20, ILI9341_WHITE);
-  xPos = 0;
+  tft.setTextColor(ILI9341_WHITE, RENK_UST_BAR);
+  tft.setCursor(8, 5);
+  tft.print("YALAN MAKINESI");
+
+  tft.fillCircle(194, 13, 3, RENK_YESIL);
+  tft.setTextSize(1);
+  tft.setTextColor(RENK_YESIL, RENK_UST_BAR);
+  tft.setCursor(202, 9);
+  tft.print("VERI AKIYOR");
+  tft.drawFastVLine(272, 7, 12, RENK_IZGARA);
+
+  // 2) NABIZ satırı
+  tft.setTextSize(2);
+  tft.setTextColor(RENK_NABIZ, RENK_ARKA);
+  tft.setCursor(6, NABIZ_SATIR_Y + 9);
+  tft.print("NABIZ");
+  kalpCiz(NABIZ_KALP_X, NABIZ_KALP_Y, RENK_KALP_SONUK);
+
+  // Sağda son 60 sn sayaç etiketleri
+  tft.fillCircle(246, NABIZ_SATIR_Y + 8, 3, RENK_YESIL);
+  tft.setTextSize(1);
+  tft.setTextColor(RENK_METIN_SOLUK, RENK_ARKA);
+  tft.setCursor(254, NABIZ_SATIR_Y + 5);
+  tft.print("ATIM");
+
+  kirmiziXSembolCiz(246, NABIZ_SATIR_Y + 22, 2);
+  tft.setTextColor(RENK_METIN_SOLUK, RENK_ARKA);
+  tft.setCursor(254, NABIZ_SATIR_Y + 19);
+  tft.print("ATILAN");
+
+  // 3) NABIZ dalgası paneli (tam genişlik 316x70)
+  tft.fillRect(GRAF_X, NABIZ_GRAF_Y, GRAF_W, NABIZ_GRAF_H, RENK_GRAF_ARKA);
+  tft.drawFastHLine(GRAF_X, NABIZ_GRAF_Y + NABIZ_GRAF_H / 2, GRAF_W, RENK_IZGARA);
+  tft.drawRect(GRAF_X - 1, NABIZ_GRAF_Y - 1, GRAF_W + 2, NABIZ_GRAF_H + 2, RENK_NABIZ_CERCEVE);
+
+  // 4) GSR satırı
+  tft.setTextSize(2);
+  tft.setTextColor(RENK_GSR, RENK_ARKA);
+  tft.setCursor(6, GSR_SATIR_Y + 9);
+  tft.print("GSR");
+
+  // 5) GSR grafiği paneli (tam genişlik 316x62)
+  tft.fillRect(GRAF_X, GSR_GRAF_Y, GRAF_W, GSR_GRAF_H, RENK_GRAF_ARKA);
+  tft.drawFastHLine(GRAF_X, GSR_GRAF_Y + GSR_GRAF_H / 2, GRAF_W, RENK_IZGARA);
+  tft.drawRect(GRAF_X - 1, GSR_GRAF_Y - 1, GRAF_W + 2, GSR_GRAF_H + 2, RENK_GSR_CERCEVE);
+
+  grafAdimFaz = 0;
+  nabizGrafX = 0;
+  gsrGrafX = 0;
+  gsrSonX = -1;
+  oncekiNabizY = -1;
+  oncekiGsrY = -1;
+  sonNabizMod = -1;
+  sonGosterilenBpm = -1;
+  sonGsrMod = -1;
+  sonGosterilenGsr = -1;
+
+  sonEkranSn = 0xFFFFFFFFUL;
+  ekranSonAtimSayaci = 0;
+  kalpBitisMs = 0;
+  sonKalpDurum = 0;
+
+  takipAtimSayaci = 0;
+  oncekiDalgaYuksek = false;
+  tepeBekliyor = false;
+  tepeBasMs = 0;
+  tepeBasX = 0;
+  yesilIsaretBekliyor = false;
+  yesilIsaretX = 0;
+  kirmiziIsaretBekliyor = false;
+  kirmiziIsaretX = 0;
+
+  for (int i = 0; i < SAYAC_PENCERE_SN; i++) {
+    atimKova[i] = 0;
+    atilanKova[i] = 0;
+  }
+  sonKovaSn = millis() / 1000UL;
+  sonGosterilenAtim60 = -1;
+  sonGosterilenAtilan60 = -1;
+
+  for (int i = 0; i < GRAF_W; i++) gsrGecmis[i] = GSR_BOS;
+  gsrOlcekMin = 0;
+  gsrOlcekMax = 2000;
+  gsrOlcekHazir = false;
+  sonGsrOlcekMs = 0;
+  gsrAralikCiz(gsrOlcekMin, gsrOlcekMax);
 }
 
-void kalibrasyonuBaslat(bool ilkKez) {
-  durum = KALIBRASYON;
-  startTime = millis();
-  sonDonguMs = startTime;
-  parmakAlgilamaMs = 0;
-  bpmToplam = 0; bpmKareToplam = 0; bpmAdet = 0;
-  sonKalAtim = ozetAl().atimSayaci;
-  gsrToplam = 0; gsrAdet = 0;
-  gosterilenSeviye = adaySeviye = adaySayac = 0;
+// NABIZ dalga panelini 40 ms'de 1 px ilerlet (316 px = 12.64 sn, önündeki 3 sütunu silerek)
+void nabizDalgaAdimCiz(const NabizOzeti &n) {
+  int ortaY = NABIZ_GRAF_Y + NABIZ_GRAF_H / 2;
+  int ortaDalgaY = (NABIZ_TEPE_Y + NABIZ_TABAN_Y) / 2;
 
-  tft.fillScreen(ILI9341_BLACK);
-  tft.setTextColor(ILI9341_YELLOW);
-  tft.setTextSize(3);
-  tft.setCursor(60, 60);
-  tft.print("KALIBRASYON");
-  tft.setTextColor(ILI9341_WHITE);
-  tft.setTextSize(2);
-  tft.setCursor(25, 105);
 #if SENSOR_TIPI == SENSOR_KULAK
-  tft.print("Basinizi sabit tutun");
+  int nabizY = NABIZ_TABAN_Y;
 #else
-  tft.print("Parmaginizi sabit tutun");
+  int nabizY = ortaDalgaY;
 #endif
-  tft.setCursor(40, 130);
-  tft.print("Bastirmayin, konusmayin");
+  if (n.parmak && n.yerlesti) {
+    if (n.genlik > 0.0f) {
+      float olcek = (float)(NABIZ_TABAN_Y - NABIZ_TEPE_Y) / fmaxf(n.genlik, 1.0f);
+      nabizY = ortaDalgaY - (int)lroundf((n.dalga - n.orta) * olcek);
+    } else {
+      nabizY = (n.dalga > 0.5f) ? NABIZ_TEPE_Y : NABIZ_TABAN_Y;
+    }
+    nabizY = constrain(nabizY, NABIZ_TEPE_Y, NABIZ_TABAN_Y);
+  }
 
-  if (ilkKez) bilgiGonder();
+  for (int k = 1; k <= GRAF_BOSLUK_PX; k++) {
+    int silX = GRAF_X + ((nabizGrafX + k) % GRAF_W);
+    tft.drawFastVLine(silX, NABIZ_GRAF_Y, NABIZ_GRAF_H, RENK_GRAF_ARKA);
+    tft.drawPixel(silX, ortaY, RENK_IZGARA);
+  }
+
+  int currX = GRAF_X + nabizGrafX;
+  if (nabizGrafX == 0 || oncekiNabizY < 0) {
+    tft.drawFastVLine(currX, nabizY, 2, RENK_NABIZ);
+  } else {
+    int yTop = (nabizY < oncekiNabizY) ? nabizY : oncekiNabizY;
+    int yBot = (nabizY > oncekiNabizY) ? nabizY : oncekiNabizY;
+    int h = (yBot - yTop) + 2;
+    if (yBot - yTop > 2) {
+      tft.fillRect(currX - 1, yTop, 2, h, RENK_NABIZ);
+    } else {
+      tft.drawFastVLine(currX, yTop, h, RENK_NABIZ);
+    }
+  }
+
+  // Bekleyen yeşil/kırmızı işaretleri silici geride kalınca (fark >= 2) tepenin üstüne çiz
+  if (yesilIsaretBekliyor) {
+    int fark = (nabizGrafX - yesilIsaretX + GRAF_W) % GRAF_W;
+    if (fark >= 2 && fark < 30) {
+      yesilIsaretCiz(yesilIsaretX);
+      yesilIsaretBekliyor = false;
+    }
+  }
+  if (kirmiziIsaretBekliyor) {
+    int fark = (nabizGrafX - kirmiziIsaretX + GRAF_W) % GRAF_W;
+    if (fark >= 2 && fark < 30) {
+      kirmiziIsaretCiz(kirmiziIsaretX);
+      kirmiziIsaretBekliyor = false;
+    }
+  }
+
+  oncekiNabizY = nabizY;
+  nabizGrafX++;
+  if (nabizGrafX >= GRAF_W) nabizGrafX = 0;
+}
+
+// GSR grafiğini nabız dalgasıyla aynı hızda (40 ms/px, 12.64 sn) ilerlet
+void gsrGrafAdimCiz(int gsrMv) {
+  int ortaY = GSR_GRAF_Y + GSR_GRAF_H / 2;
+  int x = gsrGrafX;
+
+  gsrGecmis[x] = gsrAcik ? GSR_BOS : (int16_t)constrain(gsrMv, 0, 2500);
+  gsrSonX = x;
+
+  for (int k = 1; k <= GRAF_BOSLUK_PX; k++) {
+    int silX = GRAF_X + ((x + k) % GRAF_W);
+    tft.drawFastVLine(silX, GSR_GRAF_Y, GSR_GRAF_H, RENK_GRAF_ARKA);
+    tft.drawPixel(silX, ortaY, RENK_IZGARA);
+  }
+
+  if (!gsrAcik && gsrOlcekHazir) {
+    int y = gsrDegerToY(gsrGecmis[x]);
+    int currX = GRAF_X + x;
+    if (x == 0 || oncekiGsrY < 0) {
+      tft.drawFastVLine(currX, y, 2, RENK_GSR);
+    } else {
+      int yTop = (y < oncekiGsrY) ? y : oncekiGsrY;
+      int yBot = (y > oncekiGsrY) ? y : oncekiGsrY;
+      int h = (yBot - yTop) + 2;
+      if (yBot - yTop > 2) {
+        tft.fillRect(currX - 1, yTop, 2, h, RENK_GSR);
+      } else {
+        tft.drawFastVLine(currX, yTop, h, RENK_GSR);
+      }
+    }
+    oncekiGsrY = y;
+  } else {
+    oncekiGsrY = -1;
+  }
+
+  gsrGrafX++;
+  if (gsrGrafX >= GRAF_W) gsrGrafX = 0;
+}
+
+void ekranGuncelle(const NabizOzeti &n, int gsrMv) {
+  unsigned long simdi = millis();
+
+  // --- Üst şerit: çalışma süresi (mm:ss), yalnızca saniye değişince ---
+  unsigned long toplamSn = simdi / 1000UL;
+  if (toplamSn != sonEkranSn) {
+    sonEkranSn = toplamSn;
+    unsigned long dk = toplamSn / 60UL;
+    unsigned long sn = toplamSn % 60UL;
+    tft.setTextSize(1);
+    tft.setTextColor(ILI9341_WHITE, RENK_UST_BAR);
+    tft.setCursor(276, 9);
+    if (dk < 100UL) tft.printf(" %02lu:%02lu", dk, sn);
+    else            tft.printf("%3lu:%02lu", dk % 1000UL, sn);
+  }
+
+  // --- NABIZ satırı: kalp, BPM/NABIZ YOK ve son 60 sn sayaçları ---
+  if (n.atimSayaci != ekranSonAtimSayaci) {
+    ekranSonAtimSayaci = n.atimSayaci;
+    kalpBitisMs = simdi + KALP_YANMA_MS;
+  }
+  int kalpDurum = (kalpBitisMs != 0 && (long)(kalpBitisMs - simdi) > 0) ? 1 : 0;
+  if (kalpDurum != sonKalpDurum) {
+    sonKalpDurum = kalpDurum;
+    kalpCiz(NABIZ_KALP_X, NABIZ_KALP_Y, kalpDurum ? RENK_KIRMIZI : RENK_KALP_SONUK);
+  }
+
+  bool nabizVar = !nabizYok && n.parmak;
+  int bpmSimdi = n.gecerli ? (int)lroundf(n.bpm) : 0;
+  int nabizMod = !nabizVar ? 0 : (n.gecerli ? 2 : 1);
+
+  if (nabizMod != sonNabizMod) {
+    tft.fillRect(90, NABIZ_SATIR_Y + 1, 130, 32, RENK_ARKA);
+    sonNabizMod = nabizMod;
+    sonGosterilenBpm = -1;
+    if (nabizMod == 0) {
+      tft.setTextSize(2);
+      tft.setTextColor(RENK_KIRMIZI, RENK_ARKA);
+      tft.setCursor(90, NABIZ_SATIR_Y + 9);
+      tft.print("NABIZ YOK");
+    } else {
+      tft.setTextSize(2);
+      tft.setTextColor(RENK_NABIZ, RENK_ARKA);
+      tft.setCursor(166, NABIZ_SATIR_Y + 16);
+      tft.print("BPM");
+      if (nabizMod == 1) {
+        tft.setTextSize(4);
+        tft.setTextColor(ILI9341_WHITE, RENK_ARKA);
+        tft.setCursor(90, NABIZ_SATIR_Y + 1);
+        tft.print(" --");
+      }
+    }
+  }
+  if (nabizMod == 2 && bpmSimdi != sonGosterilenBpm) {
+    sonGosterilenBpm = bpmSimdi;
+    tft.setTextSize(4);
+    tft.setTextColor(ILI9341_WHITE, RENK_ARKA);
+    tft.setCursor(90, NABIZ_SATIR_Y + 1);
+    tft.printf("%3d", constrain(bpmSimdi, 0, 999));
+  }
+
+  sayacZamanIlerlet(simdi);
+  int atim60 = constrain(sayacToplam(atimKova), 0, 999);
+  if (atim60 != sonGosterilenAtim60) {
+    sonGosterilenAtim60 = atim60;
+    tft.setTextSize(1);
+    tft.setTextColor(RENK_YESIL, RENK_ARKA);
+    tft.setCursor(298, NABIZ_SATIR_Y + 5);
+    tft.printf("%3d", atim60);
+  }
+  int atilan60 = constrain(sayacToplam(atilanKova), 0, 999);
+  if (atilan60 != sonGosterilenAtilan60) {
+    sonGosterilenAtilan60 = atilan60;
+    tft.setTextSize(1);
+    tft.setTextColor(RENK_KIRMIZI, RENK_ARKA);
+    tft.setCursor(298, NABIZ_SATIR_Y + 19);
+    tft.printf("%3d", atilan60);
+  }
+
+  // --- GSR satırı: mV / ELEKTROT YOK ve otomatik ölçek ---
+  int gsrMod = gsrAcik ? 0 : 1;
+  if (gsrMod != sonGsrMod) {
+    tft.fillRect(50, GSR_SATIR_Y + 1, 152, 32, RENK_ARKA);
+    sonGsrMod = gsrMod;
+    sonGosterilenGsr = -1;
+    if (gsrMod == 0) {
+      tft.setTextSize(2);
+      tft.setTextColor(RENK_KIRMIZI, RENK_ARKA);
+      tft.setCursor(50, GSR_SATIR_Y + 9);
+      tft.print("ELEKTROT YOK");
+    } else {
+      tft.setTextSize(2);
+      tft.setTextColor(RENK_GSR, RENK_ARKA);
+      tft.setCursor(150, GSR_SATIR_Y + 16);
+      tft.print("mV");
+    }
+  }
+  if (gsrMod == 1 && gsrMv != sonGosterilenGsr) {
+    sonGosterilenGsr = gsrMv;
+    tft.setTextSize(4);
+    tft.setTextColor(ILI9341_WHITE, RENK_ARKA);
+    tft.setCursor(50, GSR_SATIR_Y + 1);
+    tft.printf("%4d", constrain(gsrMv, 0, 9999));
+  }
+
+  // Son ~12.6 sn GSR geçmişinden otomatik ölçek hesapla (en çok saniyede bir yeniden çiz)
+  int mn = 30000, mx = -1;
+  for (int i = 0; i < GRAF_W; i++) {
+    if (gsrSonX >= 0) {
+      int ileride = (i - gsrSonX + GRAF_W) % GRAF_W;
+      if (ileride >= 1 && ileride <= GRAF_BOSLUK_PX) continue;
+    }
+    int v = gsrGecmis[i];
+    if (v != GSR_BOS) {
+      if (v < mn) mn = v;
+      if (v > mx) mx = v;
+    }
+  }
+
+  if (mx >= mn) {
+    int span = mx - mn;
+    int ek = (span / 5 > 10) ? (span / 5) : 10;
+    int hedefSpan = span + ek;
+    if (hedefSpan < GSR_MIN_ARALIK) hedefSpan = GSR_MIN_ARALIK;
+    int orta = (mn + mx) / 2;
+    int hMin = orta - hedefSpan / 2;
+    if (hMin < 0) hMin = 0;
+    hMin = (hMin / 5) * 5;
+    int hMax = ((hMin + hedefSpan + 4) / 5) * 5;
+    if (hMax < mx + 5) hMax = ((mx + 9) / 5) * 5;
+    if (hMax - hMin < GSR_MIN_ARALIK) hMax = hMin + GSR_MIN_ARALIK;
+
+    if (!gsrOlcekHazir) {
+      gsrOlcekMin = hMin;
+      gsrOlcekMax = hMax;
+      gsrOlcekHazir = true;
+      sonGsrOlcekMs = simdi;
+      gsrAralikCiz(gsrOlcekMin, gsrOlcekMax);
+      gsrGrafYenidenCiz();
+    } else if (simdi - sonGsrOlcekMs >= GSR_OLCEK_ARALIK_MS) {
+      int mevcutSpan = gsrOlcekMax - gsrOlcekMin;
+      bool tasti = (mn < gsrOlcekMin) || (mx > gsrOlcekMax);
+      bool cokGenis = (mevcutSpan > GSR_MIN_ARALIK) &&
+                      (hedefSpan <= mevcutSpan - 20) &&
+                      (hedefSpan * 10 <= mevcutSpan * 7);
+      if ((tasti || cokGenis) && (hMin != gsrOlcekMin || hMax != gsrOlcekMax)) {
+        gsrOlcekMin = hMin;
+        gsrOlcekMax = hMax;
+        sonGsrOlcekMs = simdi;
+        gsrAralikCiz(gsrOlcekMin, gsrOlcekMax);
+        gsrGrafYenidenCiz();
+      }
+    }
+  }
 }
 
 void setup() {
   Serial.begin(115200);
-  pinMode(BOOT_BTN, INPUT_PULLUP);
   analogSetPinAttenuation(GSR_PIN, ADC_11db);
 
   tft.begin();
-  tft.setRotation(1);
+  tft.setRotation(3);
 
   atimKuyrugu = xQueueCreate(16, sizeof(uint32_t));
 
@@ -762,7 +1168,10 @@ void setup() {
   xTaskCreatePinnedToCore(sensorGorevi, "nabiz", 4096, NULL, 3, NULL, 0);
 #endif
 
-  baslatEkraniniCiz();
+  anaArayuzuCiz();
+  bilgiGonder();
+  sonAtimMs = millis();
+  sonEkranMs = sonAtimMs;
 }
 
 void loop() {
@@ -780,245 +1189,54 @@ void loop() {
   }
 #endif
 
-  // ==========================================
-  // DURUM 1: BEKLEME EKRANI
-  // ==========================================
-  if (durum == BEKLIYOR) {
-    atimlariGonder(false);
-    bool baslatTetiklendi = (digitalRead(BOOT_BTN) == LOW);
-
-    if (n.parmak) {
-      if (parmakAlgilamaMs == 0) parmakAlgilamaMs = simdi;
-      int yuzde = constrain(map(simdi - parmakAlgilamaMs, 0, 1000, 0, 100), 0, 100);
-      tft.setTextColor(ILI9341_YELLOW, ILI9341_BLACK);
-      tft.setTextSize(2);
-      tft.setCursor(55, 210);
-      tft.printf("Algilaniyor: %%%d   ", yuzde);
-      if (simdi - parmakAlgilamaMs >= 1000) baslatTetiklendi = true;
-    } else if (parmakAlgilamaMs != 0) {
-      parmakAlgilamaMs = 0;
-      tft.fillRect(40, 205, 240, 25, ILI9341_BLACK);
-    }
-
-    if (baslatTetiklendi) kalibrasyonuBaslat(true);
-    delay(20);
-    return;
-  }
-
-  // --- ORTAK: GSR, simüle nefes, seri port ---
-  int gsrPct = gsrYuzde();
+  // --- Sürekli veri akışı: S ve B satırları kesintisiz gönderilir ---
   int gsrMv = (int)gsrMvF;
+  olcumGonder(gsrMv);
+  atimlariGonder();
 
-  nefesFazi += 2 * PI * (gercekNefesDk / 60.0) * ((simdi - sonDonguMs) / 1000.0);
-  if (nefesFazi > 2 * PI) nefesFazi -= 2 * PI;
-  sonDonguMs = simdi;
-  int breathY = 52 - (int)(40 * sin(nefesFazi));
-
-  olcumGonder(gsrMv, gercekNefesDk);
-  atimlariGonder(true);
-
-  bool ekranZamani = (simdi - sonEkranMs >= EKRAN_ARALIGI_MS);
-  if (ekranZamani) sonEkranMs = simdi;
-
-  // ==========================================
-  // DURUM 2: KALİBRASYON (15 sn, ilk 5 sn ısınma)
-  // ==========================================
-  if (durum == KALIBRASYON) {
-    unsigned long gecen = simdi - startTime;
-
-    // Her yeni atımın anlık BPM'ini kaydet (ortalama ve doğal sapma için)
-    if (n.atimSayaci != sonKalAtim) {
-      sonKalAtim = n.atimSayaci;
-      if (gecen >= ISINMA_MS && n.gecerli && n.kalite >= 60) {
-        bpmToplam += n.bpm; bpmKareToplam += n.bpm * n.bpm; bpmAdet++;
-      }
-    }
-
-    if (ekranZamani) {
-      if (gecen >= ISINMA_MS) { gsrToplam += gsrPct; gsrAdet++; }
-      int kalan = (KALIBRASYON_MS - min(gecen, (unsigned long)KALIBRASYON_MS) + 999) / 1000;
-      tft.setTextSize(2);
-      tft.setTextColor(ILI9341_CYAN, ILI9341_BLACK);
-      tft.setCursor(40, 170);
-      if (n.gecerli) tft.printf("BPM:%-3d Sinyal:%s ", (int)lroundf(n.bpm), kaliteYazisi(n));
-      else           tft.printf("BPM:--  Sinyal:%s ", kaliteYazisi(n));
-      tft.setTextColor(ILI9341_WHITE, ILI9341_BLACK);
-      tft.setCursor(110, 205);
-      tft.printf("Kalan: %2d sn ", kalan);
-    }
-
-    if (gecen >= KALIBRASYON_MS) {
-      if (bpmAdet >= 8) {
-        float ort = bpmToplam / bpmAdet;
-        float var = bpmKareToplam / bpmAdet - ort * ort;
-        baseBpm = (int)lroundf(ort);
-        bpmDogalSapma = var > 0 ? sqrtf(var) : 0;
-        kalibrasyonZayif = false;
-      } else {
-        baseBpm = n.gecerli ? (int)lroundf(n.bpm) : 75;
-        bpmDogalSapma = 4;
-        kalibrasyonZayif = true;
-      }
-      // Eşik = taban + doğal oynamanın üstü. Nefesle gelen normal dalgalanma alarm vermez.
-      esikYuksek = baseBpm + max(baseBpm * 0.10f, 2.0f * bpmDogalSapma);
-      esikYalan  = baseBpm + max(baseBpm * 0.20f, 3.0f * bpmDogalSapma);
-      Serial.printf("# KALIBRASYON: taban=%d dogal_sapma=%.1f atim=%d esik_yuksek=%.0f esik_yalan=%.0f gsr_taban=%d\n",
-                    baseBpm, bpmDogalSapma, bpmAdet, esikYuksek, esikYalan, gsrAdet > 0 ? (int)(gsrToplam / gsrAdet) : gsrPct);
-      baseGsr = gsrAdet > 0 ? (int)(gsrToplam / gsrAdet) : gsrPct;
-      durum = CANLI_TAKIP;
-      parmakCekildiMs = 0;
-      anaArayuzuCiz();
-      soruSifirla(n.atimSayaci);
-    }
-    donguyuBekle(simdi);
-    return;
+  // --- Olay takibi: nabız 2.5 sn'den uzun gelmezse NABIZ_YOK, geri gelince NABIZ_GELDI ---
+  if (n.atimSayaci != sonAtimSayaci) {
+    sonAtimSayaci = n.atimSayaci;
+    sonAtimMs = simdi;
   }
-
-  // ==========================================
-  // DURUM 3: CANLI TAKİP
-  // ==========================================
-  // BOOT: kısa bas = soru başlat, 2 sn basılı tut = yeniden kalibrasyon
-  bool basili = (digitalRead(BOOT_BTN) == LOW);
-  if (basili && !butonBasili) { butonBasili = true; butonBasMs = simdi; uzunBasmaIslendi = false; }
-  if (basili && !uzunBasmaIslendi && simdi - butonBasMs >= 2000) {
-    uzunBasmaIslendi = true;
-    kalibrasyonuBaslat(false);
-    return;
-  }
-  if (!basili && butonBasili) {
-    butonBasili = false;
-    if (!uzunBasmaIslendi && simdi - butonBasMs > 30) soruBaslat(simdi);
-  }
-
-  // Her yeni (geçerli) atımı geçmişe kaydet
-  if (n.atimSayaci != sonGorulenAtim) {
-    sonGorulenAtim = n.atimSayaci;
-    if (n.gecerli) {
-      atimBpm[atimIdx] = n.bpm;
-      atimMs[atimIdx] = simdi;
-      atimIdx = (atimIdx + 1) % ATIM_GECMIS;
-      if (atimDolu < ATIM_GECMIS) atimDolu++;
-      if (soru == SORU_AKTIF && atimDolu >= 3) {
-        soruSinyalVar = true;
-        float artis = sonAtimlarOrt(3) - soruOnceBpm;
-        if (artis > soruMaxArtis) soruMaxArtis = artis;
-      }
+  bool nabizTaze = (sonAtimSayaci > 0) && (simdi - sonAtimMs <= NABIZ_YOK_MS);
+  if (n.parmak && nabizTaze) {
+    if (nabizYok) {
+      nabizYok = false;
+      olayGonder("NABIZ_GELDI");
+    }
+  } else if (simdi - sonAtimMs > NABIZ_YOK_MS) {
+    if (!nabizYok) {
+      nabizYok = true;
+      olayGonder("NABIZ_YOK");
     }
   }
 
-  // Canlı PPG dalgası (otomatik ölçekli). Parmak yoksa simüle nefes dalgası.
-  if (simdi - sonDalgaMs >= DALGA_ARALIGI_MS) {
-    sonDalgaMs = simdi;
-    tft.drawFastVLine(xPos + 1, 0, 105, ILI9341_BLACK);
-    tft.drawFastVLine(xPos + 2, 0, 105, ILI9341_BLACK);
-    tft.drawFastVLine(xPos + 3, 0, 105, ILI9341_BLACK);
-
-    int canliY = breathY;
-    if (n.parmak && n.yerlesti && n.genlik > 0) {
-      float olcek = 70.0f / max(n.genlik, 1.0f);
-      canliY = constrain(52 - (int)((n.dalga - n.orta) * olcek), 8, 98);
-    }
-    if (xPos == 0) tft.drawPixel(xPos, canliY, ILI9341_GREEN);
-    else tft.drawLine(xPos - 1, prevBreathY, xPos, canliY, ILI9341_GREEN);
-    prevBreathY = canliY;
-    if (++xPos >= 316) xPos = 0;
+  // --- Olay takibi: GSR açık devre (>1900 mV) GSR_ACIK, düzelince (<1850 mV) GSR_GELDI ---
+  if (!gsrAcik && gsrMvF > GSR_ACIK_ESIK_MV) {
+    gsrAcik = true;
+    olayGonder("GSR_ACIK");
+  } else if (gsrAcik && gsrMvF < GSR_GELDI_ESIK_MV) {
+    gsrAcik = false;
+    olayGonder("GSR_GELDI");
   }
 
-  if (!n.parmak) {
-    if (parmakCekildiMs == 0) parmakCekildiMs = simdi;
-    tft.setTextColor(ILI9341_RED, ILI9341_BLACK);
-    tft.setTextSize(2);
-    tft.setCursor(45, 40);
-#if SENSOR_TIPI == SENSOR_KULAK
-    tft.print("NABIZ SINYALI YOK  ");
-#else
-    tft.print("PARMAK TAKILI DEGIL");
-#endif
-    if (simdi - parmakCekildiMs > 4000) {
-      durum = BEKLIYOR;
-      baslatEkraniniCiz();
-      return;
-    }
-  } else if (parmakCekildiMs != 0) {
-    parmakCekildiMs = 0;
-    tft.fillRect(45, 40, 235, 20, ILI9341_BLACK);
+  // --- Nabız tepe/atım takibi (50 Hz) ve kayan grafikler (40 ms/px, dönüşümlü) ---
+  nabizOlayTakip(n, simdi);
+  if (grafAdimFaz == 0) {
+    nabizDalgaAdimCiz(n);
+    grafAdimFaz = 1;
+  } else {
+    gsrGrafAdimCiz(gsrMv);
+    grafAdimFaz = 0;
   }
 
-  if (!ekranZamani) { donguyuBekle(simdi); return; }
-
-  // --- Karar: 1 sn boyunca aynı seviyede kalmadan ekran değişmez ---
-  int bpmSimdi = n.gecerli ? (int)lroundf(n.bpm) : 0;
-  int hedef = 0;
-  if ((n.gecerli && bpmSimdi > esikYalan) || gsrPct > baseGsr + 25) hedef = 2;
-  else if ((n.gecerli && bpmSimdi > esikYuksek) || gsrPct > baseGsr + 10) hedef = 1;
-  // Yükselme ANINDA gösterilir; düşüş için 1 sn beklenir ki uyarı gözden kaçmasın.
-  if (hedef >= gosterilenSeviye) { gosterilenSeviye = hedef; adaySayac = 0; }
-  else if (++adaySayac >= 5) { gosterilenSeviye = hedef; adaySayac = 0; }
-
-  // GSR geçmişi (sorudan önceki sakin hâl için)
-  gsrGecmis[gsrIdx] = gsrPct;
-  gsrIdx = (gsrIdx + 1) % GSR_GECMIS;
-  if (gsrDolu < GSR_GECMIS) gsrDolu++;
-
-  // Soru takibi
-  if (soru == SORU_AKTIF) {
-    int g = gsrPct - (int)lroundf(soruOnceGsr);
-    if (g > soruMaxGsrArtis) soruMaxGsrArtis = g;
-    if (simdi - soruMs >= SORU_SURE_MS) soruBitir(simdi);
-  } else if (soru == SORU_SONUC && simdi - sonucMs >= SONUC_GOSTER_MS) {
-    soru = SORU_YOK;
+  // --- Ekran güncellemesi: saniyede 5 kez (200 ms), parça parça ---
+  if (!ilkEkranCizildi || simdi - sonEkranMs >= EKRAN_ARALIGI_MS) {
+    ilkEkranCizildi = true;
+    sonEkranMs = simdi;
+    ekranGuncelle(n, gsrMv);
   }
-
-  uint16_t stresColor = ILI9341_GREEN;
-  char durumText[20];
-  snprintf(durumText, sizeof(durumText), "%-17s", "NORMAL");
-  int stresBarLength = map(gsrPct, 0, 100, 0, 296);
-
-  if (soru == SORU_AKTIF) {
-    int kalan = (int)((SORU_SURE_MS - (simdi - soruMs) + 999) / 1000);
-    float simdiArtis = (atimDolu >= 3) ? sonAtimlarOrt(3) - soruOnceBpm : 0;
-    char t[20];
-    snprintf(t, sizeof(t), "SORU%d %2ds %+d", soruNo, kalan, (int)lroundf(simdiArtis));
-    snprintf(durumText, sizeof(durumText), "%-17s", t);
-    stresColor = ILI9341_CYAN;
-  } else if (soru == SORU_SONUC) {
-    char t[20];
-    int artis = soruSinyalVar ? (int)lroundf(soruMaxArtis) : 0;
-    if (!soruSinyalVar && sonucSeviye == 0) snprintf(t, sizeof(t), "NABIZ OKUNAMADI");
-    else if (sonucSeviye == 2) { snprintf(t, sizeof(t), "YALAN? %+d", artis); stresColor = ILI9341_RED; stresBarLength = 296; }
-    else if (sonucSeviye == 1) { snprintf(t, sizeof(t), "TEPKI %+d", artis);  stresColor = ILI9341_YELLOW; }
-    else                         snprintf(t, sizeof(t), "TEPKI YOK %+d", artis);
-    snprintf(durumText, sizeof(durumText), "%-17s", t);
-  } else if (gosterilenSeviye == 2) {
-    stresColor = ILI9341_RED; snprintf(durumText, sizeof(durumText), "%-17s", "YALAN !!!"); stresBarLength = 296;
-  } else if (gosterilenSeviye == 1) {
-    stresColor = ILI9341_YELLOW; snprintf(durumText, sizeof(durumText), "%-17s", "YUKSEK");
-  }
-
-  tft.setTextSize(2);
-  tft.setTextColor(stresColor, ILI9341_BLACK);
-  tft.setCursor(95, 165);
-  tft.print(durumText);
-
-  tft.setTextColor(ILI9341_WHITE, ILI9341_BLACK);
-  tft.setCursor(100, 115);
-  tft.printf("Sinyal:%s", kaliteYazisi(n));
-
-  int bpmBarLength = n.gecerli ? constrain(map(bpmSimdi, 55, 135, 0, 296), 0, 296) : 0;
-  tft.fillRect(12, 137, bpmBarLength, 16, ILI9341_CYAN);
-  tft.fillRect(12 + bpmBarLength, 137, 296 - bpmBarLength, 16, ILI9341_BLACK);
-  tft.fillRect(12, 187, stresBarLength, 16, stresColor);
-  tft.fillRect(12 + stresBarLength, 187, 296 - stresBarLength, 16, ILI9341_BLACK);
-
-  // Alt satır: BPM, atım işareti, taban BPM, GSR, sinyal kalitesi
-  char satir[32];
-  char yildiz = (n.atimSayaci & 1) ? '*' : ' ';
-  if (n.gecerli) snprintf(satir, sizeof(satir), "BPM:%d%c(%d%s) %+d GSR:%d",
-                          bpmSimdi, yildiz, baseBpm, kalibrasyonZayif ? "?" : "", bpmSimdi - baseBpm, gsrPct);
-  else           snprintf(satir, sizeof(satir), "BPM:-- (%d%s) GSR:%d",
-                          baseBpm, kalibrasyonZayif ? "?" : "", gsrPct);
-  tft.setCursor(10, 215);
-  tft.printf("%-25s", satir);
 
   donguyuBekle(simdi);
 }

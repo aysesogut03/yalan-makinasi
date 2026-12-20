@@ -61,7 +61,7 @@ laboratuvar verileriyle eğitildi (OSF gdfqa, mgbck, xm926). Bu düzen onlarla a
 
 Sensör ön kontrolü (kalibrasyonun son 30 sn'si), şu durumlarda TESTİ DURDURUR (devam seçeneği yok;
 sensör düzeltilip test yeniden başlatılır):
-  - GSR ortancası 1950 mV'tan büyük: elektrotlar parmakta değil
+  - GSR ortancası 1900 mV'tan büyük: elektrotlar parmakta değil
   - GSR ortancası 300 mV'tan küçük: ESP'nin alt sınırına (150 mV) çok yakın
   - saniyede 0,6'dan az atım: kulak klipsi yerinde değil
 

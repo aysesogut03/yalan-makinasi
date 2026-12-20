@@ -16,7 +16,7 @@ export interface KartAyarlari {
 }
 
 export type KartTestiDurumu =
-  | 'telefon_bekleniyor' | 'hazir' | 'kalibrasyon' | 'on_kontrol_uyarisi' | 'suruyor'
+  | 'telefon_bekleniyor' | 'hazir' | 'kalibrasyon' | 'suruyor'
   | 'bitis' | 'degerlendiriliyor' | 'bitti' | 'iptal' | 'hata';
 
 export interface KartGosterimi {
@@ -50,6 +50,7 @@ export interface KartSonucuSatiri {
 
 export interface KartTestiSonucu {
   tahmin: string | null;
+  gecersiz?: string[];
   kartlar: KartSonucuSatiri[];
   sayilan_soru?: number;
   skor1: number | null;
@@ -170,7 +171,6 @@ export const kartTestiService = {
     (await api.post('/kart-testi', { kisi_kodu: kisiKodu, degisiklik })).data,
   aktif: async (): Promise<EtkinKartTesti | null> => (await api.get('/kart-testi/aktif')).data,
   baslat: async (): Promise<EtkinKartTesti> => (await api.post('/kart-testi/aktif/baslat')).data,
-  onKontrol: async (devam: boolean): Promise<EtkinKartTesti> => (await api.post('/kart-testi/aktif/on-kontrol', { devam })).data,
   bozuldu: async (): Promise<{ sira: number | null }> => (await api.post('/kart-testi/aktif/bozuldu')).data,
   durdur: async (): Promise<EtkinKartTesti> => (await api.post('/kart-testi/aktif/durdur')).data,
   bitir: async (bozulanlar: number[], gizli: string | null): Promise<EtkinKartTesti> =>

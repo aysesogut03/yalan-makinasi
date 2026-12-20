@@ -172,9 +172,18 @@ def guven(fark: float | None) -> str | None:
     return "dusuk" if fark < 0.3 else "orta" if fark < 0.7 else "yuksek"
 
 
+def _gecersiz_nedenleri(sonuclar: list) -> list[str]:
+    neden = kd.gecersiz_nedeni(sonuclar)
+    if not neden:
+        return []
+    return list(neden) if isinstance(neden, list) else [n.strip() for n in str(neden).split(";") if n.strip()]
+
+
 def _tahmin(sorular: list) -> str | None:
-    tahmin = next((k for k in kd.kartlari_degerlendir(sorular) if k.skor is not None), None)
-    return tahmin.kart if tahmin else None
+    sonuclar = kd.kartlari_degerlendir(sorular)
+    if kd.gecersiz_nedeni(sonuclar):
+        return None
+    return sonuclar[0].kart if sonuclar else None
 
 
 def _siralama(sonuclar: list, alan: str) -> list[str]:
@@ -186,11 +195,13 @@ def degerlendir(klasor: Path, gizli: str | None = None) -> tuple[dict, dict]:
     Kart skorları yalnızca kalite.kart_degerlendir'de hesaplanır; burada onlar karşılaştırılır."""
     sorular = kd.kaydi_oku(klasor)
     sonuclar = kd.kartlari_degerlendir(sorular)
-    skorlu = [k for k in sonuclar if k.skor is not None]
+    gecersiz = _gecersiz_nedenleri(sonuclar)
+    skorlu = [] if gecersiz else [k for k in sonuclar if k.skor is not None]
     fark = round(skorlu[0].skor - skorlu[1].skor, 4) if len(skorlu) >= 2 else None
     turlar = {s.tur for s in sorular}
     sonuc = {
         "tahmin": skorlu[0].kart if skorlu else None,
+        "gecersiz": gecersiz,
         "kartlar": [asdict(k) for k in sonuclar],
         "sayilan_soru": len(sorular),
         "skor1": skorlu[0].skor if skorlu else None,
@@ -218,7 +229,7 @@ def degerlendir(klasor: Path, gizli: str | None = None) -> tuple[dict, dict]:
 
 class KartTesti:
     """Bir kart testi: hazırlık → kalibrasyon → ön kontrol → turlar → bitiş. Akış ayrı bir iş
-    parçacığında yürür; arayüz başlat / ön kontrol kararı / bozuldu / bitir ile yönlendirir."""
+    parçacığında yürür; arayüz başlat / bozuldu / bitir ile yönlendirir."""
 
     def __init__(self, vt, kisi_kodu: str, degisiklik: dict | None = None, ekran_kapisi: int = VARSAYILAN_KAPI,
                  tohum: int | None = None, goruntu=None, kamera=None):
@@ -457,11 +468,9 @@ class KartTesti:
         self.json_ayar["on_kontrol"] = self.on_kontrol_sonucu
         kt.ayarlari_yaz(self.klasor, self.json_ayar)
         if sorunlar:
-            self._durum("on_kontrol_uyarisi")
-            self._olay_bekle(self._karar_geldi)
-            self._olay("on_kontrol_karari", self._karar)
-            if self._karar != "devam":
-                raise TestDurdu("sensör sorunu yüzünden durduruldu")
+            self._olay("on_kontrol_sorunu", "; ".join(sorunlar))
+            self._uyar(f"Sensör sorunu: {'; '.join(sorunlar)}. Sensörü düzeltip testi yeniden başlatın.")
+            raise TestDurdu("sensör sorunu yüzünden durduruldu")
         ekran.arti()
 
         # Turlar (2. ve 3. bölüm): ekran_testi_yurut ile aynı zamanlama

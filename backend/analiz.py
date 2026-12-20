@@ -53,7 +53,7 @@ MIN_SORU_ARALIGI_SN = 12.0
 
 # --- Sinyal kuralları ---
 OLCUM_HZ = 50
-ELEKTROT_YOK_MV = 1950       # Bunun üstü: GSR elektrotları parmakta değil (açık devre ~2050 mV)
+ELEKTROT_YOK_MV = 1900       # Bunun üstü: GSR elektrotları parmakta değil (açık devre ~1955 mV)
 MIN_DOLULUK = 0.6            # Pencerede beklenen örneklerin en az bu kadarı olmalı
 ATIM_MIN_SN, ATIM_MAX_SN = 0.33, 1.5   # 40-180 BPM
 ATIM_SAPMA = 0.30            # Komşu atımların ortancasından %30'dan fazla sapan aralık atılır

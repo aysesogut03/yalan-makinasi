@@ -24,6 +24,7 @@ export const KartTestiSonucu: React.FC<{
   const genislik = (v: number | null) =>
     v == null || enBuyuk === enKucuk ? 0 : Math.max(4, Math.round(((v - enKucuk) / (enBuyuk - enKucuk)) * 100));
   const guven = sonuc.guven ? GUVEN_ETIKET[sonuc.guven] : null;
+  const gecersiz = sonuc.gecersiz ?? [];
   const kaliteSorunu = [
     sonuc.gsr_kalitesi && sonuc.gsr_kalitesi !== 'uygun' && `GSR kalitesi ${KALITE[sonuc.gsr_kalitesi] ?? sonuc.gsr_kalitesi}`,
     sonuc.nabiz_kalitesi && sonuc.nabiz_kalitesi !== 'uygun' && `nabız kalitesi ${KALITE[sonuc.nabiz_kalitesi] ?? sonuc.nabiz_kalitesi}`,
@@ -35,7 +36,17 @@ export const KartTestiSonucu: React.FC<{
         <Spade size={15} className="text-brand-orange" /> Kart testi sonucu
         {guven && <span className={`ml-auto rounded-md px-2 py-0.5 text-[10px] font-bold uppercase ${guven.renk}`}>Güven: {guven.ad}</span>}
       </div>
-      {sonuc.tahmin ? (
+      {gecersiz.length > 0 ? (
+        <div className="mt-3 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs text-rose-800">
+          <div className="flex items-center gap-1.5 text-sm font-black">
+            <AlertTriangle size={16} /> TEST GEÇERSİZ, tahmin verilmez:
+          </div>
+          <ul className="mt-1.5 list-disc space-y-0.5 pl-5">
+            {gecersiz.map((neden) => <li key={neden}>{neden}</li>)}
+          </ul>
+          <p className="mt-2 font-semibold">Sensörü düzeltip testi yeniden yapın.</p>
+        </div>
+      ) : sonuc.tahmin ? (
         <div className="mt-2 flex flex-wrap items-end justify-between gap-4">
           <div>
             <div className="text-sm font-semibold text-gray-600">En güçlü tepki bu kartta:</div>
@@ -83,9 +94,9 @@ export const KartTestiSonucu: React.FC<{
         {sonuc.kartlar.map((k, i) => (
           <li key={k.kart} className="flex items-center gap-3 text-sm">
             <span className="w-5 font-mono text-xs text-gray-400">{i + 1}.</span>
-            <span className={`w-20 truncate capitalize ${i === 0 && k.skor != null ? 'font-black text-brand-navy' : 'text-gray-600'}`}>{k.kart}</span>
+            <span className={`w-20 truncate capitalize ${gecersiz.length === 0 && i === 0 && k.skor != null ? 'font-black text-brand-navy' : 'text-gray-600'}`}>{k.kart}</span>
             <div className="h-2 flex-1 overflow-hidden rounded-full bg-gray-100">
-              <div className={`h-full rounded-full ${i === 0 && k.skor != null ? 'bg-brand-orange' : 'bg-gray-300'}`} style={{ width: `${genislik(k.skor)}%` }} />
+              <div className={`h-full rounded-full ${gecersiz.length === 0 && i === 0 && k.skor != null ? 'bg-brand-orange' : 'bg-gray-300'}`} style={{ width: `${genislik(k.skor)}%` }} />
             </div>
             <span className="w-12 text-right font-mono text-xs tabular-nums text-gray-500">{sayi(k.skor)}</span>
             <span className="w-14 text-right font-mono text-[11px] tabular-nums text-gray-400" title="Bir üstteki karttan skor farkı">
