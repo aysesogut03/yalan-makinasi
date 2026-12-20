@@ -117,3 +117,43 @@ class MesajDonusturucuTestleri(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ZamanKaymasiTesti(unittest.TestCase):
+    """ESP32'nin saati bilgisayara göre dakikada 2,4 ms ileri gider (gerçek kartta ölçüldü)."""
+
+    def test_bes_saatte_fark_20_ms_altinda_kalir_zaman_sicramaz(self):
+        import random
+        from okuyucu.donusturme import ZamanEslestirici
+
+        rastgele = random.Random(7)
+        z = ZamanEslestirici()
+        hiz = 1 + 2.4 / 60000                # ESP saati: bilgisayarın her saniyesinde 1,00004 sn
+        t0, sure, adim = 1000.0, 5 * 3600, 0.05
+        en_kotu = 0.0
+        onceki = None
+        for i in range(int(sure / adim)):
+            gercek = t0 + i * adim                               # ölçümün bilgisayar saatindeki anı
+            esp_ms = round((gercek - t0) * hiz * 1000)
+            gecikme = 0.002 + rastgele.random() * 0.016          # USB satırları gruplar halinde getirir
+            if i == 0:
+                gecikme = 0.08                                   # ilk satır geç gelmiş olabilir
+            elif rastgele.random() < 1 / 2000:
+                gecikme = 0.5                                    # arada bir tek satır çok geç gelir
+            t = z.bilgisayar_zamani(esp_ms, gercek + gecikme)
+            if gercek - t0 > 120:                                # ilk 2 dakikada ilk satırın gecikmesi düzelir
+                en_kotu = max(en_kotu, abs(t - gercek))
+            if onceki is not None:
+                esp_adim = (esp_ms - onceki[0]) / 1000
+                self.assertGreaterEqual(t, onceki[1])            # zaman geri gitmez
+                self.assertLessEqual(abs((t - onceki[1]) - esp_adim), 0.001 * esp_adim + 0.0011)  # sıçramaz
+            onceki = (esp_ms, t)
+        self.assertLess(en_kotu, 0.020)
+
+    def test_tek_gec_satir_saati_oynatmaz(self):
+        from okuyucu.donusturme import ZamanEslestirici
+        z = ZamanEslestirici()
+        for i in range(200):
+            z.bilgisayar_zamani(i * 50, 100.0 + i * 0.05 + 0.003)
+        gec = z.bilgisayar_zamani(200 * 50, 100.0 + 200 * 0.05 + 0.9)
+        self.assertAlmostEqual(gec, 100.0 + 200 * 0.05 + 0.003, delta=0.002)

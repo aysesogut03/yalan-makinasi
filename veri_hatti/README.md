@@ -64,7 +64,7 @@ Okuyucuda iki ayrı veri tipi ailesi vardır:
 
 Veri hattının yaptığı çeviri, tam olarak mesajdan kayda geçiştir.
 
-**Zaman eşleştirme:** İlk satır geldiğinde ESP32 zamanı ile bilgisayar saati eşleştirilir. Sonraki her satır için `t = t0 + (esp_ms − ms0) / 1000` hesaplanır. Satırın geliş anı değil ESP32'nin kendi zamanı kullanılır, çünkü USB satırları gruplar halinde ve gecikmeyle getirir; ESP32'nin zamanı ise ölçümün gerçekten alındığı andır. ESP32 yeniden başlarsa (yeni bir `I` satırı gelirse ya da sıra numarası geri giderse) eşleştirme sıfırdan yapılır. ESP32 saatinin kayması 15 dakikalık bir testte birkaç on milisaniye mertebesinde kalır. Bu değer gerçek kartla ölçülecek; gerekirse yeni bir `ZamanEslestirici` yazılır.
+**Zaman eşleştirme:** İlk satır geldiğinde ESP32 zamanı ile bilgisayar saati eşleştirilir. Sonraki her satır için `t = t0 + (esp_ms − ms0) / 1000` hesaplanır. Satırın geliş anı değil ESP32'nin kendi zamanı kullanılır, çünkü USB satırları gruplar halinde ve gecikmeyle getirir; ESP32'nin zamanı ise ölçümün gerçekten alındığı andır. ESP32 yeniden başlarsa (yeni bir `I` satırı gelirse ya da sıra numarası geri giderse) eşleştirme sıfırdan yapılır. ESP32 saati bilgisayara göre dakikada ~2,4 ms kayar (gerçek kartta ölçüldü; 5 saatte ~700 ms). Bu yüzden eşleştirme çalışırken yavaşça düzeltilir: son 30 sn'deki en küçük "geliş − ESP" farkı hedef alınır (satır erken gelemez, yalnızca gecikir; tek bir geç satır en küçüğü değiştirmez) ve kullanılan fark bu hedefe ESP'nin her saniyesinde en çok 1 ms yaklaşır. Zaman sıçramaz, geri gitmez; 5 saatlik sahte veride fark 20 ms'nin altında kalır (`tests/test_donusturme.py`).
 
 **Okuyucunun verdiği diğer kararlar:**
 
