@@ -12,6 +12,9 @@
 #     python3 baslat.py                    sahte ESP32 ile (donanım gerekmez)
 #     python3 baslat.py --wokwi            Wokwi ile (VS Code'da: Wokwi: Start Simulator)
 #     python3 baslat.py --adres COM3       gerçek ESP32 ile (macOS: /dev/cu.usbserial-0001)
+#     python3 baslat.py --esp-bul          gerçek ESP32'nin portunu kendisi bulur (yoksa "ESP'yi takın" der)
+#   Kolay başlatma: Windows'ta Baslat.bat, macOS'ta Baslat.command dosyasına çift tıklanır.
+#   Önceki çalıştırmadan açık kalan parçalar (yalnızca bu başlatıcının açtıkları) önce kapatılır.
 #     python3 baslat.py --goruntu          görüntü işlemeyi de açar (Windows, 8001 kapısı)
 #     python3 baslat.py --goruntu --kamera 1   başka kamera (telefon: DroidCam/Iriun) ya da --kamera http://…/video
 #     python3 baslat.py --goruntu --kamera tarayici   telefonun tarayıcısı kamera olur (uygulamasız; adres ekrana yazılır)
@@ -20,6 +23,7 @@
 #   Windows'ta "python3" yerine "python" yazılır.
 
 import argparse
+import json
 import os
 import shutil
 import signal
@@ -36,6 +40,9 @@ KOK = Path(__file__).resolve().parent
 WINDOWS = os.name == "nt"
 ARAYUZ_ADRESI = "http://localhost:5173"
 WOKWI_KAPISI = 4000
+PID_DOSYASI = KOK / ".baslat.pid"      # bu başlatıcının ve açtığı parçaların süreç numaraları (.gitignore'da)
+# ESP32 kartlarındaki USB-seri yongalarının üretici numaraları (Bluetooth seri portları bunlardan değildir)
+ESP_USB = {0x10C4: "CP210x", 0x1A86: "CH340/CH9102", 0x0403: "FTDI", 0x303A: "Espressif"}
 
 
 def ortam_python(klasor: Path) -> Path:
@@ -57,6 +64,79 @@ def kapi_acik_mi(kapi: int) -> bool:
         except OSError:
             pass
     return False
+
+
+def surec_komutu(pid: int) -> str:
+    """Çalışan sürecin komut satırı; süreç yoksa boş."""
+    try:
+        if WINDOWS:
+            r = subprocess.run(["powershell", "-NoProfile", "-Command",
+                                f"(Get-CimInstance Win32_Process -Filter 'ProcessId={int(pid)}').CommandLine"],
+                               capture_output=True, text=True, timeout=20)
+        else:
+            r = subprocess.run(["ps", "-p", str(int(pid)), "-o", "command="], capture_output=True, text=True, timeout=5)
+        return r.stdout.strip()
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return ""
+
+
+def surec_durdur(pid: int) -> None:
+    if WINDOWS:
+        subprocess.run(["taskkill", "/T", "/F", "/PID", str(pid)], capture_output=True)
+        return
+    for isaret in (signal.SIGTERM, signal.SIGKILL):
+        try:
+            os.killpg(pid, isaret)
+        except (ProcessLookupError, PermissionError):
+            try:
+                os.kill(pid, isaret)
+            except (ProcessLookupError, PermissionError):
+                return
+        time.sleep(1.5)
+
+
+def oncekini_kapat() -> None:
+    """Önceki çalıştırmadan açık kalanları kapatır. Yalnızca kayıtlı süreç numarasında hâlâ aynı komut
+    çalışıyorsa: numara bu arada başka bir programa verildiyse ona dokunulmaz."""
+    try:
+        kayitlar = json.loads(PID_DOSYASI.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return
+    kapatilan = 0
+    for kayit in kayitlar:
+        if kayit.get("pid") == os.getpid():
+            continue
+        komut = surec_komutu(kayit.get("pid", 0)).lower()
+        parcalar = [Path(p).name.lower() for p in kayit.get("komut", [])]
+        if komut and parcalar and all(p in komut for p in parcalar):
+            surec_durdur(int(kayit["pid"]))
+            kapatilan += 1
+    PID_DOSYASI.unlink(missing_ok=True)
+    if kapatilan:
+        print(f"Önceki çalıştırmadan açık kalan {kapatilan} parça kapatıldı.", flush=True)
+        time.sleep(1)
+
+
+def pid_kaydet(parcalar: list) -> None:
+    kayitlar = [{"pid": os.getpid(), "komut": [Path(sys.executable).name, Path(__file__).name]}]
+    kayitlar += [{"pid": p.surec.pid, "komut": p.komut} for p in parcalar if p.surec is not None]
+    try:
+        PID_DOSYASI.write_text(json.dumps(kayitlar), encoding="utf-8")
+    except OSError:
+        pass
+
+
+def esp_portlari() -> tuple[list[str], list[str]]:
+    """(ESP gibi görünen portlar, bütün portlar). Portları veri hattı ortamındaki pyserial listeler."""
+    kod = ("import json, serial.tools.list_ports as l; "
+           "print(json.dumps([[p.device, p.vid, p.description] for p in l.comports()]))")
+    try:
+        r = subprocess.run([str(ortam_python(KOK / "veri_hatti")), "-c", kod], capture_output=True, text=True, timeout=30)
+        portlar = json.loads(r.stdout or "[]")
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return [], []
+    esp = [aygit for aygit, vid, _ in portlar if vid in ESP_USB]
+    return esp, [f"{aygit} ({aciklama})" for aygit, _, aciklama in portlar]
 
 
 @dataclass
@@ -90,6 +170,7 @@ class Yonetici:
             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, **ayar,
         )
         self._parcalar.append(parca)
+        pid_kaydet(self._parcalar)
         threading.Thread(target=self._ciktiyi_aktar, args=(parca,), daemon=True).start()
         self._hazir_olmasini_bekle(parca)
 
@@ -120,6 +201,7 @@ class Yonetici:
                 self.yaz(parca.ad, "kapatılıyor…")
                 self._durdur(parca.surec)
         self._parcalar.clear()
+        PID_DOSYASI.unlink(missing_ok=True)
 
     def _durdur(self, surec: subprocess.Popen) -> None:
         if WINDOWS:
@@ -280,6 +362,8 @@ def main(argv: list[str] | None = None) -> int:
     kaynak = komut_satiri.add_mutually_exclusive_group()
     kaynak.add_argument("--wokwi", action="store_true", help="Wokwi simülasyonuna bağlan (4000 kapısı)")
     kaynak.add_argument("--adres", help="gerçek ESP32'nin seri portu (COM3, /dev/cu.usbserial-0001)")
+    kaynak.add_argument("--esp-bul", action="store_true",
+                        help="gerçek ESP32'nin portunu bul; bulunamazsa sahte ESP'ye geçmeden çık")
     goruntu = komut_satiri.add_mutually_exclusive_group()
     goruntu.add_argument("--goruntu", action="store_true", help="görüntü işlemeyi de aç (Windows, 8001 kapısı)")
     komut_satiri.add_argument("--kamera", help="görüntü için kamera numarası (0, 1, 2…), 'tarayici' (telefonun tarayıcısı, "
@@ -305,6 +389,17 @@ def main(argv: list[str] | None = None) -> int:
     if argumanlar.kur:
         return kur(argumanlar.goruntu)
 
+    oncekini_kapat()
+    if argumanlar.esp_bul:
+        esp, butun = esp_portlari()
+        if not esp:
+            print("ESP bulunamadı: ESP'yi USB ile takın (şarj kablosu değil, veri kablosu olmalı), sonra yeniden başlatın."
+                  + ("\nGörülen portlar: " + ", ".join(butun) if butun else ""))
+            return 1
+        if len(esp) > 1:
+            print(f"Birden çok ESP gibi port var: {', '.join(esp)}; {esp[0]} kullanılıyor (başkası için: --adres).")
+        argumanlar.adres = esp[0]
+        print(f"ESP bulundu: {esp[0]}", flush=True)
     parcalar, bekle = parcalari_hazirla(argumanlar)
     eksik = eksikleri_bul(parcalar)
     if eksik:
