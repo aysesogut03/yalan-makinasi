@@ -1,6 +1,7 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import qrcode from 'qrcode-generator';
 import {
-  Activity, AlertTriangle, Camera, CheckCircle2, Copy, Cpu, Droplets, Flag, HeartPulse, History, Play, RefreshCw, Smartphone, Spade, Square,
+  Activity, AlertTriangle, Camera, CheckCircle2, Copy, Cpu, UserPlus, Droplets, Flag, HeartPulse, History, Play, RefreshCw, Smartphone, Spade, Square,
 } from 'lucide-react';
 import { SensorCard } from '../components/SensorCard';
 import { KartTestiGrafigi, KartPencereleri } from '../components/KartTestiGrafik';
@@ -48,6 +49,16 @@ const GECMIS_UZUNLUK = 60;
 const giris = 'w-full rounded-xl border border-gray-200 bg-white px-4 py-3 text-sm text-brand-navy outline-none transition focus:border-brand-orange focus:ring-4 focus:ring-brand-orange/10';
 const birincil = 'flex items-center justify-center gap-2 rounded-xl bg-brand-orange px-5 py-2.5 text-xs font-bold text-white shadow-glow transition hover:bg-orange-500 disabled:cursor-not-allowed disabled:opacity-50 disabled:shadow-none cursor-pointer';
 const ikincil = 'flex items-center gap-1.5 rounded-xl border border-gray-200 bg-white px-3 py-2 text-xs font-bold text-brand-navy hover:bg-gray-50 disabled:opacity-50 cursor-pointer';
+// Telefon adresinin QR kodu (kişi adresi yazmadan kamerayla açar); bu bilgisayarda üretilir, dışarı gitmez
+const qrAdresi = (metin: string) => {
+  const qr = qrcode(0, 'M');
+  qr.addData(metin);
+  qr.make();
+  return qr.createDataURL(5, 2);
+};
+// Kayıtlı testlerdeki en büyük K numarasının bir fazlası (K1, K2… → sıradaki kişi)
+const sonrakiKisiKodu = (testler: KayitliKartTesti[]) =>
+  `K${Math.max(0, ...testler.map((t) => Number(/^K(\d+)$/i.exec(t.kisi_kodu)?.[1] ?? 0))) + 1}`;
 const tarih = (sn: number) => new Date(sn * 1000).toLocaleString('tr-TR', { dateStyle: 'short', timeStyle: 'short' });
 
 // --- Bağlantı ve kesilme rozetleri: veri, elektrot, nabız, telefon ---
@@ -151,7 +162,7 @@ const BaglantiDurumu: React.FC<{ test: EtkinKartTesti }> = ({ test }) => {
 };
 
 // --- Hazırlık: kişi kodu ve ayarlar ---
-const HazirlikFormu: React.FC<{ onAcildi: (t: EtkinKartTesti) => void }> = ({ onAcildi }) => {
+const HazirlikFormu: React.FC<{ onAcildi: (t: EtkinKartTesti) => void; sonrakiKod: string }> = ({ onAcildi, sonrakiKod }) => {
   const [varsayilan, setVarsayilan] = useState<KartAyarlari | null>(null);
   const [ayar, setAyar] = useState<KartAyarlari | null>(null);
   const [kartMetni, setKartMetni] = useState('');
@@ -194,7 +205,10 @@ const HazirlikFormu: React.FC<{ onAcildi: (t: EtkinKartTesti) => void }> = ({ on
       <div className="grid grid-cols-1 gap-4 md:grid-cols-[200px_minmax(0,1fr)]">
         <label className="block">
           <span className="mb-1.5 block text-[11px] font-semibold text-gray-500">Kişi kodu (isim yazılmaz)</span>
-          <input value={kisiKodu} onChange={(e) => setKisiKodu(e.target.value.toUpperCase())} placeholder="K1" className={giris} />
+          <input value={kisiKodu} onChange={(e) => setKisiKodu(e.target.value.toUpperCase())} placeholder={sonrakiKod} className={giris} />
+          <button type="button" onClick={() => setKisiKodu(sonrakiKod)} className={`${ikincil} mt-2`}>
+            <UserPlus size={13} /> Yeni kişi ({sonrakiKod})
+          </button>
         </label>
         <label className="block">
           <span className="mb-1.5 block text-[11px] font-semibold text-gray-500">Kartlar (virgülle, 5 kart)</span>
@@ -260,6 +274,7 @@ const EtkinTest: React.FC<{ test: EtkinKartTesti; onTest: (t: EtkinKartTesti) =>
   const toplam = test.tur_sayisi * kartSayisi;
   const telefonAsamasi = ['telefon_bekleniyor', 'hazir'].includes(test.durum);
   const lanAdresi = test.telefon_adresleri.find((a) => !a.includes('localhost')) ?? test.telefon_adresleri[0];
+  const qr = useMemo(() => (lanAdresi ? qrAdresi(lanAdresi) : ''), [lanAdresi]);
 
   return (
     <div className="space-y-5">
@@ -306,7 +321,8 @@ const EtkinTest: React.FC<{ test: EtkinKartTesti; onTest: (t: EtkinKartTesti) =>
             )}
           </p>
           {lanAdresi && (
-            <div className="mt-3 flex flex-wrap items-center gap-2">
+            <div className="mt-3 flex flex-wrap items-center gap-3">
+              <img src={qr} alt="Telefon adresinin QR kodu" className="h-36 w-36 rounded-xl ring-1 ring-gray-200" />
               <code className="rounded-xl bg-gray-50 px-4 py-3 text-lg font-black tracking-tight text-brand-navy ring-1 ring-gray-200">{lanAdresi}</code>
               <button onClick={() => void navigator.clipboard?.writeText(lanAdresi)} className={ikincil}><Copy size={13} /> Kopyala</button>
             </div>
@@ -613,7 +629,7 @@ export const KartTesti: React.FC<{ onDurum?: (durum: BaglantiDurumu) => void; ha
             )
           )}
           {!seciliId && <HazirMi h={hazirlik} />}
-          {!seciliId && <HazirlikFormu onAcildi={(t) => { setTest(t); setGsrGecmis([]); setNabizGecmis([]); }} />}
+          {!seciliId && <HazirlikFormu sonrakiKod={sonrakiKisiKodu(gecmis)} onAcildi={(t) => { setTest(t); setGsrGecmis([]); setNabizGecmis([]); }} />}
 
           {seciliId && secili && (
             <>

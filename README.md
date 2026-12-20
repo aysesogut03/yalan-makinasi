@@ -193,7 +193,8 @@ Bu dal, `veri-hatti` dalının güncel hali (d756b65) üzerine kuruldu. Veri hat
 
 - **Arayüz:** Kart Testi sayfası (`arayuz/src/pages/KartTesti.tsx`), diğer sayfalarla aynı görünümde.
   - **Hazırlık:** kişi kodu (isim yazılmaz) ve ayarlar. Ayarlar `veri_hatti/kart_testi_kararlari.txt`'teki değerlerle dolu gelir: 5 kart, 5 tur, 3 sn kart, 20 sn aralık, 30 sn mola, 60 sn kalibrasyon.
-  - **Telefon:** kişinin telefonu için adres ve kopyala düğmesi.
+  - **Telefon:** kişinin telefonu için adres, QR kodu (telefon kamerasıyla okutulur; bu bilgisayarda üretilir) ve kopyala düğmesi.
+  - **Yeni kişi:** düğme kişi kodunu sıradakiyle doldurur (kayıtlı testlerdeki en büyük K numarası + 1).
   - **Test sırasında:** aşama, ilerleme, kalan süre, "Bu kart bozuldu" ve Durdur düğmeleri.
   - **Bağlantı rozetleri:** telefon, ESP verisi, GSR elektrotu, nabız, kamera.
   - **Hazır mı? kutusu:** test açılmadan ESP (veri geliyor mu), nabız (klips, BPM, son 30 sn'de kaçan atım), GSR (elektrot, mV, oturdu mu) ve kamera (yüz; şart değil). Karar testin ön kontrolüyle aynıdır. Üstteki "Veri hattı" rozeti bütün sayfalarda aynı kaynaktan (`/api/hazirlik`) beslenir.
