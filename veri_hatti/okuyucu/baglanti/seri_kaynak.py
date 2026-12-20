@@ -30,7 +30,13 @@ class BaglantiKurulamadi(Exception):
 class SeriKaynak:
     def __init__(self, adres: str, baud: int = 115200, zaman_asimi_s: float = 1.0) -> None:
         try:
-            self._port = serial.serial_for_url(adres, baudrate=baud, timeout=zaman_asimi_s)
+            self._port = serial.serial_for_url(adres, baudrate=baud, timeout=zaman_asimi_s, do_not_open=True)
+            if adres.startswith("socket://"):
+                # pyserial socket:// açılırken gelen tamponu boşaltır; karşı taraf bağlanır bağlanmaz
+                # gönderdiyse ilk satırlar (I satırı dahil) kaybolurdu. Gerçek portta açılıştan önce
+                # tamponda veri olmaz, orada pyserial'ın davranışı değişmez.
+                self._port.reset_input_buffer = lambda: None
+            self._port.open()
         except (serial.SerialException, OSError, ValueError) as hata:
             raise BaglantiKurulamadi(f"{adres}: {hata}") from hata
         self._yazma_kilidi = threading.Lock()

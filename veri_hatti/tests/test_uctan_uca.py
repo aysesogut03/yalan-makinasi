@@ -91,8 +91,11 @@ class UctanUcaTest(unittest.TestCase):
             self.assertEqual(len(olcumler), int(SURE_S * 50))
 
             self.assertLess(abs(olcumler[0].t - baslangic), 1.0)
-            araliklar = {round(b.t - a.t, 3) for a, b in zip(olcumler, olcumler[1:])}
-            self.assertEqual(araliklar, {0.02})
+            # Zaman ESP'nin saatinden gelir (geliş anından değil): aralıklar 20 ms. Saat kayması
+            # yavaşça düzeltildiği için (zaman_eslestirici.py) arada bir 1 ms oynayabilir.
+            araliklar = [round(b.t - a.t, 3) for a, b in zip(olcumler, olcumler[1:])]
+            self.assertTrue(set(araliklar) <= {0.019, 0.02, 0.021}, set(araliklar))
+            self.assertGreater(araliklar.count(0.02), 0.9 * len(araliklar))
 
             self.assertTrue(all(0.95 < o.az_g < 1.05 for o in olcumler))
 
