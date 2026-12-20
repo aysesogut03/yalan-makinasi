@@ -341,14 +341,18 @@ class KartTesti:
 
     # --- durum (arayüz için) ---
     def ozet(self) -> dict:
+        # Ekran bilgisi _kilit'ten ÖNCE okunur: ekran kendi kilidini tutarken bize uyarı (_uyar,
+        # _kilit) gönderebilir; ters sırada kilit almak testi dondurabilir.
+        acik = self.durum not in ("bitti", "iptal", "hata")
+        adresler = self.ekran.adresler() if acik else []
+        telefon_bagli = self.ekran.bagli_mi() if acik else False
         with self._kilit:
             kalan = None if self._hedef is None else max(0, round(self._hedef - time.monotonic()))
             return {
                 "kayit_id": self.kayit_id, "kisi_kodu": self.kisi_kodu, "durum": self.durum, "asama": self.asama,
                 "tur": self.tur, "tur_sayisi": self.ayar["tur_sayisi"], "gosterilen": self.gosterilen,
                 "sayilan": self.sayilan, "kalan_sn": kalan, "ayar": self.ayar,
-                "telefon_adresleri": self.ekran.adresler() if self.durum not in ("bitti", "iptal", "hata") else [],
-                "telefon_bagli": self.ekran.bagli_mi() if self.durum not in ("bitti", "iptal", "hata") else False,
+                "telefon_adresleri": adresler, "telefon_bagli": telefon_bagli,
                 "veri_var": self._veri_var, "sinyal": self._sinyal if self._veri_var else {},
                 "goruntu": None if self.goruntu is None else {
                     "bagli": self.goruntu.bagli, "kaydediliyor": self._goruntu_dosyalari is not None,
@@ -438,6 +442,22 @@ class KartTesti:
             if self.durum in ("bitis", "bitti", "iptal", "hata", "degerlendiriliyor"):
                 self.ekran.kapat()
 
+    def _telefonu_bekle(self) -> None:
+        """Telefon kopmuşsa geri gelmesini, sonra SAKINLESME_SN sakinleşmeyi bekler (4. bölüm)."""
+        if self.ekran.bagli_mi():
+            return
+        self._olay("telefon_koptu")
+        self._uyar("Telefon bağlantısı koptu: telefonda sayfayı yenileyip Başla'ya dokunun. Test bekliyor.")
+        with self._kilit:
+            self.asama = "telefon_bekleniyor"
+        while not self.ekran.baglanti_bekle(0.5):
+            if self._dur.is_set():
+                raise TestDurdu("operatör durdurdu")
+            self._veriyi_izle()
+        self.ekran.arti()
+        self._olay("telefon_baglandi")
+        self._bekle(SAKINLESME_SN, "sakinlesme")
+
     def _yurut(self) -> None:
         ekran, ayar = self.ekran, self.ayar
         self._veriyi_izle()
@@ -494,21 +514,17 @@ class KartTesti:
                 self._olay("hazirlik")
                 self._olay("tur", str(tur))
             self._bekle_ana(sonraki, "hazirlik" if tampon_mu else "bekleme")
-            if not ekran.bagli_mi():
-                self._olay("telefon_koptu")
-                self._uyar("Telefon bağlantısı koptu: telefonda sayfayı yenileyip Başla'ya dokunun.")
+            while True:
+                self._telefonu_bekle()
+                gonderim, sonraki = time.time(), time.monotonic() + aralik
                 with self._kilit:
-                    self.asama = "telefon_bekleniyor"
-                while not ekran.baglanti_bekle(0.5):
-                    if self._dur.is_set():
-                        raise TestDurdu("operatör durdurdu")
-                ekran.arti()
-                self._olay("telefon_baglandi")
-                self._bekle(SAKINLESME_SN, "sakinlesme")
-            gonderim, sonraki = time.time(), time.monotonic() + aralik
-            with self._kilit:
-                self.asama = "tampon" if tampon_mu else "kart"
-            gosterim = ekran.kart(kod, sure_ms=int(kart_sn * 1000))
+                    self.asama = "tampon" if tampon_mu else "kart"
+                gosterim = ekran.kart(kod, sure_ms=int(kart_sn * 1000))
+                # Kart gösterilemediyse ve telefon kopmuşsa kart kaybolmaz: telefon dönünce,
+                # sakinleşmeden sonra aynı kart yeniden gösterilir.
+                if gosterim is not None or ekran.bagli_mi():
+                    break
+                self._olay("gosterilemedi_tekrar", kod)
             with self._kilit:
                 sira_no = 0 if tampon_mu else (i := i + 1)
                 satir = {"t": f"{(gosterim.t if gosterim else gonderim):.3f}", "sira": sira_no, "tur": tur,

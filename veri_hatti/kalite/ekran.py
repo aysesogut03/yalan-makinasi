@@ -31,8 +31,8 @@ from urllib.parse import parse_qs, urlparse
 
 SAYFA = Path(__file__).with_name("ekran.html")
 VARSAYILAN_KAPI = 8770
-BEKLEME_SN = 20.0
-BAGLI_SAYILMA_SN = 4.0
+BEKLEME_SN = 2.0          # telefonun bekleyen isteği en çok bu kadar açık kalır (bağlılık için sık yoklasın)
+BAGLI_SAYILMA_SN = 4.0    # telefon bu kadar süredir yeni istek atmadıysa kopmuş sayılır
 
 RENKLER = {"maça": ("♠", False), "kupa": ("♥", True), "karo": ("♦", True), "sinek": ("♣", False)}
 DEGERLER = {"as": "A", "papaz": "K", "kız": "Q", "vale": "J", "iki": "2", "üç": "3", "dör": "4", "beş": "5",
@@ -157,24 +157,27 @@ class Ekran:
                 f"http://{yerel_adres()}:{self.kapi}/?k={self.anahtar}"]
 
     def _komut_bekle(self, son: int, kimlik: str) -> dict:
+        # Bağlılık yalnızca telefonun yeni istek attığı ana göre sayılır: telefon gidince sunucu
+        # bunu bekleyen istekten anlayamaz, ama yeni istek gelmeyince BAGLI_SAYILMA_SN içinde anlar.
         bitis = time.monotonic() + BEKLEME_SN
         with self._kosul:
             if kimlik and kimlik == self._etkin:
                 self._son_yoklama = time.monotonic()
+                self._kosul.notify_all()          # baglanti_bekle uyansın
             while self._komut["no"] <= son and (kalan := bitis - time.monotonic()) > 0:
                 self._kosul.wait(min(kalan, 1.0))
-                if kimlik and kimlik == self._etkin:
-                    self._son_yoklama = time.monotonic()
             return {**self._komut, "etkin": kimlik == self._etkin}
 
     def _baslat(self, kimlik: str) -> None:
         with self._kosul:
-            if self._etkin is not None and self._etkin != kimlik:
-                self._bildir("\n  UYARI: başka bir cihazda Başla'ya basıldı; kartlar artık o cihazda gösteriliyor. "
-                             "Kişinin önündeki ekran o değilse, kişinin ekranında sayfayı yenileyip Başla'ya dokunun.")
+            baska_cihaz = self._etkin is not None and self._etkin != kimlik
             self._etkin = kimlik
             self._son_yoklama = time.monotonic()
             self._kosul.notify_all()
+        # Uyarı kilit bırakıldıktan sonra: bildir() çağıranın kendi kilidini alabilir (kilitlenme olmasın)
+        if baska_cihaz:
+            self._bildir("\n  UYARI: başka bir cihazda Başla'ya basıldı; kartlar artık o cihazda gösteriliyor. "
+                         "Kişinin önündeki ekran o değilse, kişinin ekranında sayfayı yenileyip Başla'ya dokunun.")
 
     def _onayla(self, veri: dict) -> None:
         with self._kosul:
@@ -188,14 +191,19 @@ class Ekran:
             self._onaylar[no] = veri
             self._kosul.notify_all()
 
+    def _bagli(self) -> bool:            # _kosul tutulurken çağrılır
+        return self._etkin is not None and time.monotonic() - self._son_yoklama < BAGLI_SAYILMA_SN
+
     def bagli_mi(self) -> bool:
         with self._kosul:
-            return self._etkin is not None and time.monotonic() - self._son_yoklama < BAGLI_SAYILMA_SN
+            return self._bagli()
 
     def baglanti_bekle(self, zaman_asimi: float | None = None) -> bool:
+        """Telefon şu an bağlıysa (yakın zamanda yoklamışsa) True; daha önce bir kez bağlanmış
+        olması yetmez. Kopan telefon geri gelene kadar bekler."""
         bitis = None if zaman_asimi is None else time.monotonic() + zaman_asimi
         with self._kosul:
-            while self._etkin is None:
+            while not self._bagli():
                 kalan = None if bitis is None else bitis - time.monotonic()
                 if kalan is not None and kalan <= 0:
                     return False

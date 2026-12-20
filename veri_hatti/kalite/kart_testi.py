@@ -304,13 +304,18 @@ def ekran_testi_yurut(klasor: Path, surec: subprocess.Popen, ekran, kartlar: lis
             ekran.arti()
             onceki_tur, sonraki = tur, time.monotonic() + HAZIRLIK_SN
         bekle(max(0.0, sonraki - time.monotonic()), "Sonraki karta kadar", surec)
-        if not ekran.bagli_mi():
-            print("\n  EKRAN BAĞLANTISI KOPTU: sayfayı yenileyip Başla'ya dokunun. Bekleniyor…")
-            ekran.baglanti_bekle()
-            ekran.arti()
-            bekle(10, "Bağlantı geldi, sakinleşme", surec)
-        gonderim, sonraki = time.time(), time.monotonic() + aralik_sn
-        gosterim = ekran.kart(kod, sure_ms=int(kart_sn * 1000))
+        while True:
+            if not ekran.bagli_mi():
+                print("\n  EKRAN BAĞLANTISI KOPTU: sayfayı yenileyip Başla'ya dokunun. Bekleniyor…")
+                ekran.baglanti_bekle()
+                ekran.arti()
+                bekle(10, "Bağlantı geldi, sakinleşme", surec)
+            gonderim, sonraki = time.time(), time.monotonic() + aralik_sn
+            gosterim = ekran.kart(kod, sure_ms=int(kart_sn * 1000))
+            # Telefon kart sırasında koptuysa kart kaybolmaz: geri gelince aynı kart yeniden gösterilir
+            if gosterim is not None or ekran.bagli_mi():
+                break
+            print(f"  {kod} gösterilemedi (ekran koptu); telefon dönünce yeniden gösterilecek.")
         sira_no = 0 if tampon_mu else (i := i + 1)
         etiket = "tampon, puanlanmaz" if tampon_mu else f"{i}/{sayilan}"
         satir = {"t": f"{(gosterim.t if gosterim else gonderim):.3f}", "sira": sira_no, "tur": tur,

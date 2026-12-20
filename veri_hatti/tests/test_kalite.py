@@ -434,6 +434,53 @@ class EkranTesti(unittest.TestCase):
         finally:
             ekran.kapat()
 
+    def test_telefon_kopunca_birkac_saniyede_anlasilir_donunce_beklenir(self):
+        from kalite import ekran as ekran_modulu
+        ekran = ekran_modulu.Ekran(kapi=0)
+        taban = f"http://127.0.0.1:{ekran.kapi}"
+        k = ekran.anahtar
+
+        def gonder(yol, veri):
+            istek = urllib.request.Request(taban + yol, json.dumps(veri).encode(), {"Content-Type": "application/json"})
+            urllib.request.urlopen(istek, timeout=5).read()
+
+        def yokla():
+            urllib.request.urlopen(f"{taban}/komut?son=999&ekran=telefon&k={k}", timeout=10).read()
+
+        try:
+            gonder(f"/baslat?k={k}", {"ekran": "telefon"})
+            self.assertTrue(ekran.baglanti_bekle(1))
+            # Telefon gitti: bekleyen istek bitse de yeni istek gelmez
+            yokla()
+            time.sleep(ekran_modulu.BAGLI_SAYILMA_SN + 0.3)
+            self.assertFalse(ekran.bagli_mi())
+            # Daha önce bağlanmış olması yetmez: şu an bağlı değilse beklenir
+            self.assertFalse(ekran.baglanti_bekle(0.3))
+            threading.Thread(target=yokla, daemon=True).start()
+            self.assertTrue(ekran.baglanti_bekle(3))
+        finally:
+            ekran.kapat()
+
+    def test_baska_cihaz_uyarisi_ekran_kilidi_disinda_verilir(self):
+        # Uyarıyı alan taraf (backend) kendi kilidini alıp ekranı sorgulayabilir; ekran kilidi
+        # tutuluyorsa ikisi birbirini bekler ve test donar.
+        from kalite.ekran import Ekran
+        sonuclar = []
+
+        def bildir(_):
+            t = threading.Thread(target=ekran.bagli_mi, daemon=True)
+            t.start()
+            t.join(1.0)
+            sonuclar.append(not t.is_alive())
+
+        ekran = Ekran(kapi=0, bildir=bildir)
+        try:
+            ekran._baslat("telefon")
+            ekran._baslat("bilgisayar")
+            self.assertEqual(sonuclar, [True])
+        finally:
+            ekran.kapat()
+
     def test_ekran_cevap_vermezse_soru_sayilmaz(self):
         from kalite.ekran import Ekran
         ekran = Ekran(kapi=0)
