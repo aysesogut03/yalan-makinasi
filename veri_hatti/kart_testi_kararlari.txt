@@ -142,8 +142,9 @@ Operatör ekranı (kişinin göremeyeceği yerde):
   d) Kart ekranı: her gösterim için kart anının -6 sn öncesinden +9 sn sonrasına kadar olan
      bölüm; tahminde kullanılan pencereler gölgeli (GSR -2..0 ve 1..6 sn, nabız -6..0 ve 1..8 sn).
      Test bitince 5 kartın ortalama eğrileri üst üste.
-  e) Bitiş: bozulan kartlar, kişinin gerçek kartı (girilir), sonra sonuç: tahmin, güven,
-     kart sıralaması, yalnız GSR'a ve yalnız nabza göre sıralar, 3 tur ve 5 tur sonundaki tahmin.
+  e) Bitiş: bozulan kartlar, sonra sonuç: tahmin, güven, kart sıralaması, yalnız GSR'a ve yalnız
+     nabza göre sıralar, 3 tur ve 5 tur sonundaki tahmin. Kişi kartını tahmin gösterildikten SONRA
+     söyler; gerçek kart sonuç ekranında girilir (doğru mu, kaçıncı sırada).
 Kişinin telefonu: yalnızca yönerge, "+", kart, mola yazısı, bitiş yazısı.
   Skor, grafik, nabız, sonuç ASLA gösterilmez (kişi tepkisini kontrol etmeye çalışır).
   Telefonda: Rahatsız Etmeyin açık, otomatik kilit kapalı, sabit parlaklık. Telefon ve bilgisayar

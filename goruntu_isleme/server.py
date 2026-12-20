@@ -25,7 +25,7 @@ import cv2
 import mediapipe as mp
 import numpy as np
 import uvicorn
-from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import Response, StreamingResponse
 from pydantic import BaseModel
@@ -77,8 +77,8 @@ TELEFON_ZAMAN_ASIMI = 3.0      # bu kadar süre kare gelmezse telefon "bağlı d
 def kaynak_bilgisi():
     k = {"kaynak": kaynak["kaynak"], "telefon_url": kaynak["telefon_url"]}
     cam = kaynak["telefon"]
-    if cam is not None:
-        k["telefon_bagli"] = cam.bagli > 0 and time.time() - cam.son_kare < TELEFON_ZAMAN_ASIMI
+    if cam is not None:       # kare yakın zamanda geldiyse bağlı (telefon sayfası ya da kart sayfası)
+        k["telefon_bagli"] = time.time() - cam.son_kare < TELEFON_ZAMAN_ASIMI
     return k
 
 
@@ -101,6 +101,20 @@ def telefon_qr():
     qr = cv2.copyMakeBorder(qr, 32, 32, 32, 32, cv2.BORDER_CONSTANT, value=255)
     ok, png = cv2.imencode(".png", qr)
     return Response(png.tobytes(), media_type="image/png", headers={"Cache-Control": "no-store"})
+
+
+@app.post("/kare")
+async def kare_al(istek: Request):
+    """Kart sayfasının (telefonun) ön kamera karesi, backend üzerinden; yalnızca --camera tarayici ile.
+    Sunucu yalnız 127.0.0.1'i dinler: kareyi ağdan değil, aynı bilgisayardaki backend verir."""
+    cam = kaynak["telefon"]
+    if cam is None:
+        raise HTTPException(status_code=404, detail="Telefon kamerası kullanılmıyor")
+    veri = await istek.body()
+    if not 0 < len(veri) <= phone.MAX_BYTES:
+        raise HTTPException(status_code=413, detail="kare boyutu")
+    await asyncio.to_thread(cam.put_jpeg, veri)
+    return {"ok": True}
 
 
 @app.post("/label")

@@ -6,10 +6,7 @@ GET /telefon sayfayı verir, /telefon/ws JPEG kareleri alır. Sertifika kendinde
 (ilk çalıştırmada üretilir); telefon ilk açılışta bir kez uyarı gösterir. Aynı ağdaki başka
 biri kare gönderemesin diye adres her açılışta değişen bir anahtar (?k=...) içerir.
 """
-import datetime
-import ipaddress
 import secrets
-import socket
 import threading
 import time
 from pathlib import Path
@@ -20,8 +17,9 @@ import uvicorn
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.responses import HTMLResponse, PlainTextResponse
 
+from yerel_sertifika import ensure_cert, lan_ip
+
 HERE = Path(__file__).parent
-CERT_DIR = HERE / "sertifika"          # .gitignore'da: özel anahtar asla repoya girmez
 PAGE = (HERE / "phone.html").read_text(encoding="utf-8")
 MAX_BYTES = 1 << 20                    # bir kare ~50 KB; daha büyük mesaj reddedilir
 MAX_PIXELS = 1920 * 1920               # küçük dosyada dev çözünürlük (bellek bombası) reddedilir
@@ -68,44 +66,6 @@ class BrowserCamera:
 
     def release(self):
         pass
-
-
-def lan_ip():
-    """Bilgisayarın yerel ağ adresi. UDP 'connect' paket göndermez, yalnızca yolu seçer."""
-    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
-        try:
-            s.connect(("10.255.255.255", 1))
-            return s.getsockname()[0]
-        except OSError:
-            return "127.0.0.1"
-
-
-def ensure_cert(ip):
-    """Kendinden imzalı sertifika: yoksa üretir, (sertifika, anahtar) yollarını döndürür."""
-    cert, key = CERT_DIR / "cert.pem", CERT_DIR / "key.pem"
-    if cert.exists() and key.exists():
-        return cert, key
-    from cryptography import x509
-    from cryptography.hazmat.primitives import hashes, serialization
-    from cryptography.hazmat.primitives.asymmetric import ec
-    from cryptography.x509.oid import NameOID
-
-    k = ec.generate_private_key(ec.SECP256R1())
-    name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "Yalan Makinesi (yerel)")])
-    now = datetime.datetime.now(datetime.timezone.utc)
-    san = [x509.DNSName("localhost"), x509.IPAddress(ipaddress.ip_address(ip))]
-    c = (x509.CertificateBuilder().subject_name(name).issuer_name(name)
-         .public_key(k.public_key()).serial_number(x509.random_serial_number())
-         .not_valid_before(now - datetime.timedelta(days=1))
-         .not_valid_after(now + datetime.timedelta(days=365))
-         .add_extension(x509.SubjectAlternativeName(san), critical=False)
-         .sign(k, hashes.SHA256()))
-    CERT_DIR.mkdir(exist_ok=True)
-    key.write_bytes(k.private_bytes(serialization.Encoding.PEM,
-                                    serialization.PrivateFormat.PKCS8,
-                                    serialization.NoEncryption()))
-    cert.write_bytes(c.public_bytes(serialization.Encoding.PEM))
-    return cert, key
 
 
 def start(camera, port):

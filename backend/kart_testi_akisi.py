@@ -43,6 +43,22 @@ import sinyal_arsivi  # noqa: E402
 from kayit_okuyucu import CanliOkuyucu, canli_mi, en_guncel_oturum  # noqa: E402
 
 TEST_DIZINI = Path(__file__).resolve().parent / "kart_testleri"
+KARE_DURAKLATMA_SN = 1.0   # kart bu kadar sn kala telefon kamera karesi göndermeyi keser (kart çizilince sürer)
+SERTIFIKA_MODULU = Path(__file__).resolve().parent.parent / "goruntu_isleme" / "yerel_sertifika.py"
+
+
+def _sertifika():
+    """Kart sayfası HTTPS olsun diye (telefonun kamerası yalnız HTTPS'te açılır) görüntü işlemenin
+    sertifikası; telefon iki sayfa için aynı sertifikayı bir kez onaylar. Üretilemezse None (HTTP)."""
+    try:
+        import importlib.util
+        tanim = importlib.util.spec_from_file_location("yerel_sertifika", SERTIFIKA_MODULU)
+        modul = importlib.util.module_from_spec(tanim)
+        tanim.loader.exec_module(modul)
+        return modul.ensure_cert(modul.lan_ip())
+    except Exception as hata:          # cryptography yoksa: kartlar yine gösterilir, kamera açılmaz
+        print(f"Kart sayfası HTTP açılıyor (sertifika üretilemedi: {hata})", flush=True)
+        return None
 PAY_SN = 30            # ölçümler test aralığının bu kadar dışından da kopyalanır
 SAKINLESME_SN = 10     # telefon bağlantısı geri gelince (4. bölüm)
 
@@ -273,7 +289,10 @@ class KartTesti:
         self._goruntu_dosyalari = None
         self._goruntu_sayisi = 0
 
-        self.ekran = Ekran(ekran_kapisi, bildir=lambda m: self._uyar(m.strip()))
+        # Tek telefon sayfası: kartlar + (görüntü sunucusu telefon kamerası beklerken) arka planda ön kamera
+        self.ekran = Ekran(ekran_kapisi, bildir=lambda m: self._uyar(m.strip()), sertifika=_sertifika(),
+                           kare=goruntu.kare_gonder if goruntu is not None else None,
+                           kamera_istenir=lambda: goruntu is not None and goruntu.tarayici_kamerasi())
         try:
             self.klasor.mkdir(parents=True)
             self.json_ayar = {"mod": "ekran", "cevap": self.ayar["cevap"], "kartlar": self.ayar["kartlar"],
@@ -372,7 +391,8 @@ class KartTesti:
 
     def _uyar(self, metin: str) -> None:
         with self._kilit:
-            self.uyarilar.append(metin)
+            if not self.uyarilar or self.uyarilar[-1] != metin:   # sayfa yenilendikçe aynı uyarı yığılmasın
+                self.uyarilar.append(metin)
 
     def _veriyi_izle(self) -> None:
         klasor = _canli_klasor()
@@ -513,7 +533,10 @@ class KartTesti:
                 self.tur = tur
                 self._olay("hazirlik")
                 self._olay("tur", str(tur))
-            self._bekle_ana(sonraki, "hazirlik" if tampon_mu else "bekleme")
+            asama = "hazirlik" if tampon_mu else "bekleme"
+            self._bekle_ana(sonraki - KARE_DURAKLATMA_SN, asama)
+            ekran.kare_duraklat()          # telefonun kamera yüklemesi kartın çizilmesini geciktirmesin
+            self._bekle_ana(sonraki, asama)
             while True:
                 self._telefonu_bekle()
                 gonderim, sonraki = time.time(), time.monotonic() + aralik

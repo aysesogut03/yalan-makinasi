@@ -132,7 +132,7 @@ export const KartTestiSonucu: React.FC<{
 
       {/* Kişi kartını açınca */}
       <div className="mt-4 border-t border-orange-100 pt-4">
-        <div className="mb-2 text-xs font-bold text-brand-navy">Kişi kartını açsın. Gerçek kart hangisi?</div>
+        <div className="mb-2 text-xs font-bold text-brand-navy">Şimdi kişi kartını söylesin. Gerçek kart hangisi?</div>
         <div className="flex flex-wrap gap-2">
           {sonuc.kartlar.map((k) => (
             <button

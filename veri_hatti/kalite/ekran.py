@@ -18,8 +18,12 @@
 #   (8765) çakışmasın diye varsayılan kapı 8770. Telefon başka ağdaysa (ya da okul/iş Wi-Fi'ı
 #   cihazların birbirini görmesini engelliyorsa) bilgisayar telefonun hotspot'una bağlanır; test
 #   internet istemez. Telefonda otomatik kilit kapatılmalı, "Rahatsız Etme" açılmalı.
+#   İsteğe bağlı (backend kullanır): sertifika verilirse sayfa HTTPS'tir; kare verilirse ve
+#   kamera_istenir() doğruysa sayfa Başla'da ön kamerayı açar, kişiye göstermeden kareleri /kare'ye
+#   yollar (görüntü işleme için). Kamera açılmasa ya da kopsa da test sürer.
 
 import json
+import ssl
 import secrets
 import socket
 import threading
@@ -33,6 +37,7 @@ SAYFA = Path(__file__).with_name("ekran.html")
 VARSAYILAN_KAPI = 8770
 BEKLEME_SN = 2.0          # telefonun bekleyen isteği en çok bu kadar açık kalır (bağlılık için sık yoklasın)
 BAGLI_SAYILMA_SN = 4.0    # telefon bu kadar süredir yeni istek atmadıysa kopmuş sayılır
+KARE_EN_COK = 1 << 20     # kamera karesi (JPEG) en çok bu kadar bayt; ~40 KB gelir
 
 RENKLER = {"maça": ("♠", False), "kupa": ("♥", True), "karo": ("♦", True), "sinek": ("♣", False)}
 DEGERLER = {"as": "A", "papaz": "K", "kız": "Q", "vale": "J", "iki": "2", "üç": "3", "dör": "4", "beş": "5",
@@ -69,9 +74,14 @@ def yerel_adres() -> str:
 
 
 class Ekran:
-    def __init__(self, kapi: int = VARSAYILAN_KAPI, saat=time.time, bildir=print):
+    def __init__(self, kapi: int = VARSAYILAN_KAPI, saat=time.time, bildir=print,
+                 sertifika=None, kare=None, kamera_istenir=None):
         self._saat = saat
         self._bildir = bildir
+        self._kare = kare                                   # kare(jpeg_bayt): kamerayı görüntü işlemeye verir
+        self._kamera_istenir = kamera_istenir or (lambda: kare is not None)
+        self._sema = "https" if sertifika else "http"
+        self._kare_dur = False                              # kart yaklaşıyor: sayfa kare göndermeyi kessin
         self.anahtar = secrets.token_urlsafe(6)
         self._kosul = threading.Condition()
         self._komut: dict = {"no": 0, "tur": "yazi", "baslik": "Bekleniyor…", "alt": ""}
@@ -117,6 +127,9 @@ class Ekran:
                     self.send_header("Content-Length", str(len(govde)))
                     self.end_headers()
                     self.wfile.write(govde)
+                elif yol.path == "/ayar":
+                    if self._anahtar_dogru(yol.query):
+                        self._json({"kamera": ekran._kare is not None and bool(ekran._kamera_istenir())})
                 elif yol.path == "/saat":
                     self._json({"t": ekran._saat()})
                 elif yol.path == "/komut":
@@ -135,6 +148,9 @@ class Ekran:
             def do_POST(self):
                 adres = urlparse(self.path)
                 yol = adres.path
+                if yol == "/kare":
+                    self._kare_al(adres.query)
+                    return
                 veri = self._govde()
                 if yol in ("/baslat", "/goruldu") and not self._anahtar_dogru(adres.query):
                     return
@@ -147,14 +163,40 @@ class Ekran:
                 else:
                     self.send_error(404)
 
-        self._sunucu = ThreadingHTTPServer(("0.0.0.0", kapi), Isleyici)
+            def _kare_al(self, sorgu: str):
+                if not self._anahtar_dogru(sorgu):
+                    return
+                uzunluk = int(self.headers.get("Content-Length") or 0)
+                if not 0 < uzunluk <= KARE_EN_COK:
+                    self._json({"hata": "kare boyutu"}, 413)
+                    return
+                govde = self.rfile.read(uzunluk)
+                # Yalnız etkin ekranın karesi alınır; iletme hatası testi etkilemez
+                if ekran._kare is not None and (parse_qs(sorgu).get("ekran") or [""])[0] == ekran._etkin:
+                    try:
+                        ekran._kare(govde)
+                    except Exception:
+                        pass
+                self._json({"tamam": True, "dur": ekran._kare_dur})
+
+        class Sunucu(ThreadingHTTPServer):
+            def handle_error(self, *_):     # telefon sertifika uyarısında bağlantıyı keser: iz basma
+                pass
+
+        self._sunucu = Sunucu(("0.0.0.0", kapi), Isleyici)
+        if sertifika:
+            baglam = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+            baglam.load_cert_chain(str(sertifika[0]), str(sertifika[1]))
+            # El sıkışma isteğin kendi iş parçacığında olur: yavaş bir istemci diğerlerini bekletmez
+            self._sunucu.socket = baglam.wrap_socket(self._sunucu.socket, server_side=True,
+                                                     do_handshake_on_connect=False)
         self._sunucu.daemon_threads = True
         self.kapi = self._sunucu.server_address[1]
         threading.Thread(target=self._sunucu.serve_forever, daemon=True).start()
 
     def adresler(self) -> list[str]:
-        return [f"http://localhost:{self.kapi}/?k={self.anahtar}",
-                f"http://{yerel_adres()}:{self.kapi}/?k={self.anahtar}"]
+        return [f"{self._sema}://localhost:{self.kapi}/?k={self.anahtar}",
+                f"{self._sema}://{yerel_adres()}:{self.kapi}/?k={self.anahtar}"]
 
     def _komut_bekle(self, son: int, kimlik: str) -> dict:
         # Bağlılık yalnızca telefonun yeni istek attığı ana göre sayılır: telefon gidince sunucu
@@ -215,8 +257,15 @@ class Ekran:
             no = self._komut["no"] + 1
             self._gonderilme[no] = self._saat()
             self._komut = {**komut, "no": no, "t": self._gonderilme[no]}
+            self._kare_dur = False
             self._kosul.notify_all()
             return no
+
+    def kare_duraklat(self) -> None:
+        """Kartı göstermeden ~1 sn önce çağrılır: kamera karesi yüklemek telefonda kartın çizilmesini
+        bir ekran karesi (~16 ms) geciktirebiliyor. Sayfa bir sonraki komutu çizene kadar kare göndermez."""
+        with self._kosul:
+            self._kare_dur = True
 
     def yazi(self, baslik: str, alt: str = "") -> None:
         self._gonder({"tur": "yazi", "baslik": baslik, "alt": alt})

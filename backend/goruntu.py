@@ -154,6 +154,20 @@ class GoruntuIstemcisi:
         except (urllib.error.URLError, OSError):
             return False
 
+    # --- telefonun kart sayfasındaki ön kamera ---
+    def tarayici_kamerasi(self) -> bool:
+        """Görüntü sunucusu açık ve kareyi telefonun tarayıcısından mı bekliyor (--camera tarayici)?"""
+        return time.time() - self._sunucu_alinma < BAGLI_SAYILMA and self.kaynak.get("kaynak") == "tarayici"
+
+    def kare_gonder(self, jpeg: bytes) -> None:
+        """Kart sayfasından gelen kareyi görüntü sunucusuna iletir; hata sessizce yutulur (test sürer)."""
+        try:
+            istek = urllib.request.Request(f"{self.adres}/kare", data=jpeg, method="POST",
+                                           headers={"Content-Type": "image/jpeg"})
+            urllib.request.urlopen(istek, timeout=1).close()
+        except (urllib.error.URLError, OSError):
+            pass
+
     # --- iç işler ---
     def _oku(self) -> dict | None:
         try:

@@ -232,7 +232,6 @@ const EtkinTest: React.FC<{ test: EtkinKartTesti; onTest: (t: EtkinKartTesti) =>
   const [bilgi, setBilgi] = useState('');
   const [bekliyor, setBekliyor] = useState(false);
   const [bozulanlar, setBozulanlar] = useState<number[]>([]);
-  const [gizli, setGizli] = useState('');
 
   const yap = async (is: () => Promise<EtkinKartTesti | void>, yedek: string) => {
     setHata('');
@@ -301,6 +300,10 @@ const EtkinTest: React.FC<{ test: EtkinKartTesti; onTest: (t: EtkinKartTesti) =>
           <p className="mt-1 text-xs text-gray-500">
             Telefon bilgisayarla aynı ağda olsun (okul Wi-Fi'ı engellerse telefonun hotspot'u). Adresi telefonda açıp
             Başla'ya dokunun. Rahatsız Etmeyin açık, otomatik kilit kapalı olsun. Telefonda sonuç asla görünmez.
+            {lanAdresi?.startsWith('https') && (
+              <> İlk açılışta "bağlantı gizli değil" uyarısı çıkar: Gelişmiş › Devam et. Görüntü işleme telefon
+              kamerasıyla açıksa Başla'da kamera izni sorulur; görüntü kişiye gösterilmez, izin verilmese de test sürer.</>
+            )}
           </p>
           {lanAdresi && (
             <div className="mt-3 flex flex-wrap items-center gap-2">
@@ -366,9 +369,10 @@ const EtkinTest: React.FC<{ test: EtkinKartTesti; onTest: (t: EtkinKartTesti) =>
 
       {test.durum === 'bitis' && (
         <section className="rounded-2xl border border-gray-100 bg-white p-6 shadow-card">
-          <h3 className="text-base font-bold text-brand-navy">Test bitti: sonuçtan önce iki soru</h3>
+          <h3 className="text-base font-bold text-brand-navy">Test bitti: sonuçtan önce bir soru</h3>
+          <p className="mt-1 text-xs text-gray-500">Kişi kartını henüz söylemesin: önce tahmin gösterilir, gerçek kart sonra sonuç ekranında seçilir.</p>
           <div className="mt-4">
-            <div className="mb-2 text-xs font-bold text-brand-navy">1. Bozulan kart var mı? (ani ses, öksürük, kıpırdama)</div>
+            <div className="mb-2 text-xs font-bold text-brand-navy">Bozulan kart var mı? (ani ses, öksürük, kıpırdama)</div>
             <div className="flex flex-wrap gap-2">
               {sayilanlar.map((g) => {
                 const onceden = !!g.iptal;
@@ -386,17 +390,9 @@ const EtkinTest: React.FC<{ test: EtkinKartTesti; onTest: (t: EtkinKartTesti) =>
               })}
             </div>
           </div>
-          <div className="mt-5">
-            <div className="mb-2 text-xs font-bold text-brand-navy">2. Kişi kartını açsın. Gerçek kart hangisi?</div>
-            <select value={gizli} onChange={(e) => setGizli(e.target.value)} className={`${giris} max-w-xs capitalize`}>
-              <option value="">Seçiniz</option>
-              {test.ayar.kartlar.map((k) => <option key={k} value={k}>{k}</option>)}
-              <option value="-">Kişi söylemedi</option>
-            </select>
-          </div>
           <button
-            onClick={() => void yap(() => kartTestiService.bitir(bozulanlar, gizli === '-' ? null : gizli), 'Değerlendirilemedi.')}
-            disabled={bekliyor || !gizli} className={`${birincil} mt-5`}
+            onClick={() => void yap(() => kartTestiService.bitir(bozulanlar, null), 'Değerlendirilemedi.')}
+            disabled={bekliyor} className={`${birincil} mt-5`}
           >
             <Activity size={14} /> Sonucu göster
           </button>

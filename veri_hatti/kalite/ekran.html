@@ -4,6 +4,8 @@
   Kişinin önündeki bilgisayar ya da telefon tarayıcısında açılır. Sunucudan gelen komuta göre
   yazı, "+" işareti ya da iskambil kartı gösterir. Kartı çizdiği anı sunucu saatine çevirip geri
   bildirir; böylece bağlantı gecikmesi soru anını kaydırmaz. Dış kütüphane kullanmaz.
+  Sunucu isterse (/ayar) Başla'da ön kamera da açılır: görüntü kişiye gösterilmez, kareler arka
+  planda /kare'ye gider (görüntü işleme). Kamera izni verilmezse ya da kamera koparsa test sürer.
 -->
 <html lang="tr">
 <head>
@@ -31,6 +33,7 @@
   .kart-yazi { font-size: min(10vmin, 12vw); font-weight: 700; color: #fff; }
   button { font-size: clamp(18px, 4.5vmin, 36px); padding: 2.2vmin 7vmin; border-radius: 2vmin; border: 0;
     background: #2a6df4; color: #fff; margin-top: 5vmin; }
+  #kamera { position: fixed; left: 0; top: 0; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
   #durum { position: fixed; right: 2vmin; bottom: 2vmin; font-size: 13px; color: #c33; }
 </style>
 </head>
@@ -42,6 +45,7 @@
   <button id="basla">Başla</button>
 </div>
 <div id="durum"></div>
+<video id="kamera" playsinline muted autoplay></video>
 <script>
 "use strict";
 const sahne = document.getElementById("sahne");
@@ -53,6 +57,11 @@ let saatFarki = null;        // sunucu saati (ms) - performance.now()
 let belirsizlik = null;      // ms, en hızlı gidiş-dönüşün yarısı
 let sonNo = -1;
 let gizleZamanlayici = null;
+let kartCiziliyor = false;   // kart komutu geldi, ekrana çıkışı henüz bildirilmedi: o arada kare alınmaz
+let kareDurdu = false;       // sunucu "kart yaklaşıyor" dedi: sonraki komut çizilene kadar kare alınmaz
+const video = document.getElementById("kamera");
+const KARE_ARALIK_MS = 66;   // en çok ~15 kare/sn
+const bekle = ms => new Promise(r => setTimeout(r, ms));
 
 function ciz(html) { sahne.innerHTML = html; }
 function kacis(s) { return String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])); }
@@ -77,6 +86,7 @@ async function esitle(kez = 8) {
 
 function kartGoster(komut) {
   if ((performance.now() + saatFarki) / 1000 - komut.t > BAYAT_SN) { arti(""); return; }
+  kartCiziliyor = true;
   const k = komut.kart || {};
   if (k.yazi) {
     ciz(`<div class="kart-yazi">${kacis(k.yazi)}</div>`);
@@ -88,6 +98,7 @@ function kartGoster(komut) {
   }
   // Bu karede çizilen kart, karenin başladığı anda ekrana çıkar (±1 kare, ~17 ms).
   requestAnimationFrame(an => {
+    kartCiziliyor = false;
     const t = (an + saatFarki) / 1000;
     fetch("/goruldu?k=" + encodeURIComponent(anahtar), { method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ ekran: kimlik, no: komut.no, t: t, belirsizlik_ms: belirsizlik }) }).catch(() => {});
@@ -98,6 +109,7 @@ function kartGoster(komut) {
 
 function uygula(komut) {
   clearTimeout(gizleZamanlayici);
+  kareDurdu = false;
   if (komut.tur === "kart") kartGoster(komut);
   else if (komut.tur === "arti") arti(komut.alt);
   else ciz(`<div class="baslik">${kacis(komut.baslik)}</div>` + (komut.alt ? `<div class="alt">${kacis(komut.alt)}</div>` : ""));
@@ -125,12 +137,60 @@ async function dinle() {
   }
 }
 
+// --- Ön kamera (yalnızca sunucu isterse). Hiçbir hata testi durdurmaz. ---
+function kameraCanli() {
+  const s = video.srcObject;
+  return !!s && s.getVideoTracks().some(t => t.readyState === "live");
+}
+
+async function kameraAc() {
+  try {
+    if (kameraCanli() || !navigator.mediaDevices?.getUserMedia) return;
+    const cevap = await fetch("/ayar?k=" + encodeURIComponent(anahtar), { cache: "no-store" });
+    if (!cevap.ok || !(await cevap.json()).kamera) return;
+    video.srcObject = await navigator.mediaDevices.getUserMedia(
+      { video: { facingMode: "user", width: { ideal: 640 }, height: { ideal: 480 } }, audio: false });
+    await video.play();
+    if (!kareGonderiyor) kareGonder();
+  } catch (e) {}    // izin yok ya da kamera açılamadı: test kamerasız sürer
+}
+
+let kareGonderiyor = false;
+async function kareGonder() {
+  kareGonderiyor = true;
+  const tuval = document.createElement("canvas");
+  let sonDeneme = performance.now();
+  while (true) {
+    const bas = performance.now();
+    // Kamera koptuysa (izin verilmişti) birkaç saniyede bir yeniden açmayı dener
+    if (!kameraCanli() && document.visibilityState === "visible" && bas - sonDeneme > 3000) {
+      sonDeneme = bas;
+      kameraAc();
+    }
+    try {
+      if (!kareDurdu && !kartCiziliyor && kameraCanli() && video.videoWidth && document.visibilityState === "visible") {
+        tuval.width = 640;
+        tuval.height = Math.round(video.videoHeight * 640 / video.videoWidth);
+        tuval.getContext("2d").drawImage(video, 0, 0, tuval.width, tuval.height);
+        const kare = await new Promise(r => tuval.toBlob(r, "image/jpeg", 0.7));
+        if (kare) {
+          const cevap = await fetch(`/kare?k=${encodeURIComponent(anahtar)}&ekran=${kimlik}`,
+            { method: "POST", headers: { "Content-Type": "image/jpeg" }, body: kare });
+          if (cevap.ok && (await cevap.json()).dur && !kartCiziliyor) kareDurdu = true;
+        }
+      }
+    } catch (e) { await bekle(1000); }   // ağ koptu: sonra yeniden dener
+    await bekle(Math.max(0, KARE_ARALIK_MS - (performance.now() - bas)));
+  }
+}
+
 async function uyanikTut() {
   try { if (navigator.wakeLock) await navigator.wakeLock.request("screen"); } catch (e) {}
 }
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") uyanikTut(); });
 
 document.getElementById("basla").addEventListener("click", async () => {
+  kameraAc();   // izin sorusu Başla'da, test başlamadan; beklenmez
   try { await document.documentElement.requestFullscreen?.(); } catch (e) {}
   uyanikTut();
   ciz(`<div class="baslik">Bağlanıyor…</div>`);

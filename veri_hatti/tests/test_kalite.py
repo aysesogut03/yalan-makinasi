@@ -526,6 +526,72 @@ class EkranTesti(unittest.TestCase):
         self.assertEqual(bozulanlari_iptal_et(kayitlar, "2, 5 99 x"), [2, 5])
         self.assertEqual([k["iptal"] for k in kayitlar], [0, 0, 1, 0, 0, 1])
 
+    def test_kamera_karesi_yalniz_etkin_ekrandan_ve_istenince(self):
+        from kalite.ekran import Ekran
+        gelen, istenir = [], [True]
+        ekran = Ekran(kapi=0, kare=gelen.append, kamera_istenir=lambda: istenir[0])
+        taban, k = f"http://127.0.0.1:{ekran.kapi}", ekran.anahtar
+
+        def al(yol):
+            return json.loads(urllib.request.urlopen(taban + yol, timeout=10).read())
+
+        def gonder(yol, veri, tur="image/jpeg"):
+            urllib.request.urlopen(urllib.request.Request(taban + yol, veri, {"Content-Type": tur}), timeout=10).read()
+
+        try:
+            self.assertEqual(al(f"/ayar?k={k}"), {"kamera": True})
+            istenir[0] = False
+            self.assertEqual(al(f"/ayar?k={k}"), {"kamera": False})
+            gonder(f"/kare?k={k}&ekran=a", b"\xff\xd8bir")        # Başla'ya basılmadan: alınmaz
+            gonder(f"/baslat?k={k}", json.dumps({"ekran": "a"}).encode(), "application/json")
+            gonder(f"/kare?k={k}&ekran=a", b"\xff\xd8iki")
+            gonder(f"/kare?k={k}&ekran=b", b"\xff\xd8uc")         # etkin olmayan cihaz: alınmaz
+            self.assertEqual(gelen, [b"\xff\xd8iki"])
+            # Kart yaklaşınca sayfaya "dur" denir; sonraki komutla kalkar
+            def kare_cevabi():
+                istek = urllib.request.Request(f"{taban}/kare?k={k}&ekran=a", b"\xff\xd8", {"Content-Type": "image/jpeg"})
+                return json.loads(urllib.request.urlopen(istek, timeout=10).read())["dur"]
+            self.assertFalse(kare_cevabi())
+            ekran.kare_duraklat()
+            self.assertTrue(kare_cevabi())
+            ekran.arti()
+            self.assertFalse(kare_cevabi())
+            for yol, veri, kod in ((f"/kare?k=yanlis&ekran=a", b"x", 403), (f"/kare?k={k}&ekran=a", b"", 413)):
+                with self.assertRaises(urllib.error.HTTPError) as h:
+                    gonder(yol, veri)
+                self.assertEqual(h.exception.code, kod)
+        finally:
+            ekran.kapat()
+        # Kare alıcısı verilmeyen ekran (terminal aracı) kamera istemez
+        ekran = Ekran(kapi=0)
+        try:
+            self.assertEqual(json.loads(urllib.request.urlopen(
+                f"http://127.0.0.1:{ekran.kapi}/ayar?k={ekran.anahtar}", timeout=10).read()), {"kamera": False})
+        finally:
+            ekran.kapat()
+
+    @unittest.skipUnless(__import__("importlib.util").util.find_spec("cryptography"), "cryptography kurulu değil")
+    def test_sertifika_verilince_https(self):
+        import importlib.util
+        import ssl
+        from kalite.ekran import Ekran
+        tanim = importlib.util.spec_from_file_location(
+            "yerel_sertifika", Path(__file__).resolve().parents[2] / "goruntu_isleme" / "yerel_sertifika.py")
+        modul = importlib.util.module_from_spec(tanim)
+        tanim.loader.exec_module(modul)
+        with tempfile.TemporaryDirectory() as klasor:
+            modul.CERT_DIR = Path(klasor)
+            ekran = Ekran(kapi=0, sertifika=modul.ensure_cert("127.0.0.1"))
+            try:
+                self.assertTrue(all(a.startswith("https://") for a in ekran.adresler()))
+                baglam = ssl.create_default_context()
+                baglam.check_hostname, baglam.verify_mode = False, ssl.CERT_NONE
+                t = json.loads(urllib.request.urlopen(f"https://127.0.0.1:{ekran.kapi}/saat", context=baglam,
+                                                      timeout=10).read())["t"]
+                self.assertAlmostEqual(t, time.time(), delta=5)
+            finally:
+                ekran.kapat()
+
 
 class SonucTablosuTesti(unittest.TestCase):
     def test_ayni_kayit_guncellenir(self):
