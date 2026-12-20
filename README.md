@@ -172,6 +172,8 @@ Proje kökündeki `baslat.py` bütün sistemi tek komutla açar: backend, arayü
 
 | Komut | Ne yapar |
 |---|---|
+| `Baslat.bat` / `Baslat.command` | Çift tıklayarak açma (Windows / Mac): ESP'yi bulur, takılı değilse "ESP'yi takın" der, sahte ESP'ye geçmez. Görüntü ortamı kuruluysa telefon kamerasıyla görüntü işlemeyi de açar |
+| `python3 baslat.py --esp-bul` | Gerçek ESP32'nin portunu USB yongasından (CP210x, CH340, FTDI, Espressif) bulur; bulamazsa çıkar |
 | `python3 baslat.py --kur` | Yeni bir bilgisayarda bir kez: Python ortamlarını ve npm paketlerini kurar |
 | `python3 baslat.py` | Sahte ESP32 ile çalıştırır (donanım gerekmez) |
 | `python3 baslat.py --wokwi` | Wokwi simülasyonuyla çalıştırır; önce VS Code'da `Wokwi: Start Simulator` |
@@ -180,6 +182,8 @@ Proje kökündeki `baslat.py` bütün sistemi tek komutla açar: backend, arayü
 | `python3 baslat.py --sahte-goruntu` | Kamerasız sahte görüntü sunucusu: arayüzün Görüntü İşleme sayfasını macOS/Linux'ta denemek için |
 
 Arayüz: http://localhost:5173, giriş `admin / 123` (ilk açılıştan sonra Ayarlar'dan değiştirin).
+
+Önceki çalıştırmadan açık kalan parçalar yeni açılışta kendiliğinden kapatılır (yalnız `baslat.py`'nin kendi açtıkları; süreç numaraları `.baslat.pid`'de).
 
 ## 13. Bu dalda yapılanlar (`son-dokunuşlar`)
 
@@ -192,7 +196,10 @@ Bu dal, `veri-hatti` dalının güncel hali (d756b65) üzerine kuruldu. Veri hat
   - **Telefon:** kişinin telefonu için adres ve kopyala düğmesi.
   - **Test sırasında:** aşama, ilerleme, kalan süre, "Bu kart bozuldu" ve Durdur düğmeleri.
   - **Bağlantı rozetleri:** telefon, ESP verisi, GSR elektrotu, nabız, kamera.
-  - **Bitiş:** sonuçtan önce iki soru sorulur (kararlar 6e): bozulan kartlar ve gerçek kart.
+  - **Hazır mı? kutusu:** test açılmadan ESP (veri geliyor mu), nabız (klips, BPM, son 30 sn'de kaçan atım), GSR (elektrot, mV, oturdu mu) ve kamera (yüz; şart değil). Karar testin ön kontrolüyle aynıdır. Üstteki "Veri hattı" rozeti bütün sayfalarda aynı kaynaktan (`/api/hazirlik`) beslenir.
+  - **Tek telefon sayfası:** kart sayfası HTTPS'tir. Görüntü sunucusu telefon kamerasıyla açıksa (`--goruntu --kamera tarayici`) Başla'da kamera izni sorulur; görüntü kişiye gösterilmez, kareler arka planda görüntü işlemeye gider. Kart 1 sn kala kare gönderimi durur, kart çizilince sürer (kart çizim gecikmesi bozulmasın). Kamera açılmasa ya da kopsa test sürer.
+  - **Telefon koparsa:** test bekler, telefon dönünce sakinleşmeden sonra aynı karttan sürer; kart kaybolmaz.
+  - **Bitiş:** sonuçtan önce yalnız bozulan kartlar sorulur. Tahmin önce gösterilir; kişi kartını ondan sonra söyler ve gerçek kart sonuç ekranında seçilir.
   - **Grafikler:** tüm test (aşama çizgileri, kart anları, kesilme işaretleri, görüntü olay bandı) ve kart pencereleri. Kart pencereleri tek gösterim ya da beş kartın ortalaması olarak, kart anının −6 ile +9 sn arasını gösterir.
 - **Sonuç kartı:**
   - Tahmin ve güven grubu: fark < 0,3 düşük, 0,3–0,7 orta, ≥ 0,7 yüksek.
