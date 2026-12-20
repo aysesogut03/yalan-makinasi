@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
-  Activity, AlertTriangle, Copy, Droplets, Flag, HeartPulse, History, Play, RefreshCw, Smartphone, Spade, Square,
+  Activity, AlertTriangle, Camera, CheckCircle2, Copy, Cpu, Droplets, Flag, HeartPulse, History, Play, RefreshCw, Smartphone, Spade, Square,
 } from 'lucide-react';
 import { SensorCard } from '../components/SensorCard';
 import { KartTestiGrafigi, KartPencereleri } from '../components/KartTestiGrafik';
@@ -10,6 +10,7 @@ import {
   kartTestiService, useKartTestiStream,
 } from '../services/kartTesti';
 import type { BaglantiDurumu } from '../services/websocket';
+import type { Hazirlik } from '../services/hazirlik';
 
 // Kart testi (veri_hatti/kart_testi_kararlari.txt, 6. bölüm): hazırlık, test sırasında ilerleme ve
 // "bozuldu" düğmesi, tüm test ve kart pencereleri grafikleri, bitiş ve sonuç. Akış backend'de yürür;
@@ -56,6 +57,66 @@ const Rozet: React.FC<{ iyi: boolean; children: React.ReactNode }> = ({ iyi, chi
     {children}
   </span>
 );
+
+// --- Hazır mı? Test açılmadan önce: ESP, nabız, GSR, kamera (backend/hazirlik.py, 2 sn'de bir) ---
+const HazirlikOgesi: React.FC<{ iyi: boolean | null; ikon: React.ReactNode; ad: string; deger: string; ayrinti: string }> = (
+  { iyi, ikon, ad, deger, ayrinti },
+) => (
+  <div className="rounded-xl border border-gray-100 bg-gray-50/60 px-4 py-3">
+    <div className="flex items-center gap-2 text-[11px] font-bold uppercase tracking-wider text-gray-400">
+      <span className={`h-1.5 w-1.5 rounded-full ${iyi === null ? 'bg-gray-300' : iyi ? 'bg-emerald-500' : 'bg-rose-500'}`} />
+      {ikon} {ad}
+    </div>
+    <div className="mt-1 text-lg font-black tabular-nums text-brand-navy">{deger}</div>
+    <div className="text-[11px] text-gray-500">{ayrinti}</div>
+  </div>
+);
+
+const HazirMi: React.FC<{ h: Hazirlik | null }> = ({ h }) => {
+  const n = h?.nabiz, g = h?.gsr;
+  return (
+    <section className="rounded-2xl border border-gray-100 bg-white p-6 shadow-card">
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+        <h3 className="text-sm font-black text-brand-navy">Hazır mı?</h3>
+        {h && (h.hazir ? (
+          <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-3 py-1 text-[11px] font-bold text-emerald-700">
+            <CheckCircle2 size={13} /> Teste hazır
+          </span>
+        ) : (
+          <span className="rounded-full bg-amber-50 px-3 py-1 text-[11px] font-bold text-amber-700">Düzeltilmesi gereken var</span>
+        ))}
+      </div>
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <HazirlikOgesi
+          iyi={h ? h.esp.veri : false} ikon={<Cpu size={12} />} ad="ESP"
+          deger={!h ? 'Bağlı değil' : h.esp.veri ? 'Veri geliyor' : h.esp.okuyucu ? 'Veri gelmiyor' : 'Bağlı değil'}
+          ayrinti={!h ? 'Backend yanıt vermiyor' : h.esp.okuyucu ? 'Veri hattı açık' : 'Veri hattı kapalı (baslat.py)'}
+        />
+        <HazirlikOgesi
+          iyi={n ? n.klips && n.kacan_30sn <= 2 : h?.esp.veri ? false : null} ikon={<HeartPulse size={12} />} ad="Nabız"
+          deger={n?.bpm != null ? `${n.bpm} BPM` : n ? (n.klips ? 'Hesaplanıyor' : 'Klips takılı değil') : '--'}
+          ayrinti={n ? `Son 30 sn: ${n.atim_30sn} atım, ${n.kacan_30sn} kaçan` : 'Veri yok'}
+        />
+        <HazirlikOgesi
+          iyi={g ? g.elektrot && g.oturdu !== false : h?.esp.veri ? false : null} ikon={<Droplets size={12} />} ad="GSR"
+          deger={g ? (g.elektrot ? `${g.mv} mV` : 'Elektrot takılı değil') : '--'}
+          ayrinti={!g ? 'Veri yok' : !g.elektrot ? `${g.mv} mV (açık devre)` : g.oturdu == null ? 'Oturuyor mu bakılıyor'
+            : g.oturdu ? 'Oturdu' : `Hâlâ kayıyor (${g.egim_mv_sn! > 0 ? '+' : ''}${g.egim_mv_sn} mV/sn)`}
+        />
+        <HazirlikOgesi
+          iyi={h?.kamera.bagli ? h.kamera.yuz_var : null} ikon={<Camera size={12} />} ad="Kamera"
+          deger={!h?.kamera.bagli ? 'Bağlı değil' : h.kamera.yuz_var ? 'Yüz görünüyor' : 'Yüz görünmüyor'}
+          ayrinti="Test için şart değil"
+        />
+      </div>
+      {h && !h.hazir && (
+        <ul className="mt-4 list-disc space-y-0.5 rounded-xl border border-amber-200 bg-amber-50 py-3 pl-8 pr-4 text-xs text-amber-800">
+          {h.eksikler.map((e) => <li key={e}>{e}</li>)}
+        </ul>
+      )}
+    </section>
+  );
+};
 
 const BaglantiDurumu: React.FC<{ test: EtkinKartTesti }> = ({ test }) => {
   const s = test.sinyal ?? {};
@@ -379,7 +440,7 @@ const Grafikler: React.FC<{ sinyal: KartSinyali | null; olaylar: KartOlayi[]; ka
   </>
 );
 
-export const KartTesti: React.FC<{ onDurum?: (durum: BaglantiDurumu) => void }> = ({ onDurum }) => {
+export const KartTesti: React.FC<{ onDurum?: (durum: BaglantiDurumu) => void; hazirlik?: Hazirlik | null }> = ({ onDurum, hazirlik = null }) => {
   const { test, bagli, setTest } = useKartTestiStream();
   const [gecmis, setGecmis] = useState<KayitliKartTesti[]>([]);
   const [seciliId, setSeciliId] = useState<string | null>(null);
@@ -518,6 +579,7 @@ export const KartTesti: React.FC<{ onDurum?: (durum: BaglantiDurumu) => void }> 
 
       {etkin ? (
         <>
+          {['telefon_bekleniyor', 'hazir'].includes(etkin.durum) && <HazirMi h={hazirlik} />}
           <EtkinTest test={etkin} onTest={setTest} />
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <SensorCard
@@ -554,6 +616,7 @@ export const KartTesti: React.FC<{ onDurum?: (durum: BaglantiDurumu) => void }> 
               </div>
             )
           )}
+          {!seciliId && <HazirMi h={hazirlik} />}
           {!seciliId && <HazirlikFormu onAcildi={(t) => { setTest(t); setGsrGecmis([]); setNabizGecmis([]); }} />}
 
           {seciliId && secili && (

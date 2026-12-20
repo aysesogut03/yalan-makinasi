@@ -4,7 +4,8 @@ import type { BaglantiDurumu } from '../services/websocket';
 
 interface HeaderBarProps {
   activeTab: string;
-  durum: BaglantiDurumu;
+  durum: BaglantiDurumu;            // ölçüm / test akışının durumu (sol rozet)
+  veriHatti: BaglantiDurumu;        // ESP'den veri geliyor mu (sağ rozet; bütün sayfalarda)
   onLogout?: () => void;
 }
 
@@ -44,7 +45,7 @@ const PAGE_META: Record<string, { title: string; hint: string }> = {
   'ayarlar': { title: 'Ayarlar', hint: 'Sistem tercihleri' },
 };
 
-export const HeaderBar: React.FC<HeaderBarProps> = ({ activeTab, durum, onLogout }) => {
+export const HeaderBar: React.FC<HeaderBarProps> = ({ activeTab, durum, veriHatti, onLogout }) => {
   const meta = PAGE_META[activeTab] ?? { title: activeTab, hint: '' };
   const d = DURUMLAR[durum];
 
@@ -75,8 +76,8 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({ activeTab, durum, onLogout
         </div>
 
         <div className="hidden items-center gap-2 rounded-full border border-gray-200 bg-white px-3 py-1.5 text-[11px] font-semibold text-gray-500 md:flex">
-          <Radio size={13} className={durum === 'bagli' ? 'text-emerald-500' : 'text-gray-400'} />
-          {d.baglanti}
+          <Radio size={13} className={veriHatti === 'bagli' ? 'text-emerald-500' : veriHatti === 'baglaniyor' ? 'text-amber-500' : 'text-gray-400'} />
+          {DURUMLAR[veriHatti].baglanti}
         </div>
 
         <button

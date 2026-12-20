@@ -13,11 +13,14 @@ import { KartTesti } from './pages/KartTesti';
 import { Login } from './pages/Login';
 import { authService } from './services/api';
 import type { BaglantiDurumu } from './services/websocket';
+import { useHazirlik, veriHattiDurumu } from './services/hazirlik';
 
 export function App() {
   const [activeTab, setActiveTab] = useState<string>('genel-bakis');
   const [durum, setDurum] = useState<BaglantiDurumu>('kapali');
   const [isAuthenticated, setIsAuthenticated] = useState<boolean>(false);
+  // ESP / veri hattı durumu bütün sayfalarda (test ya da ölçüm açık olmasa da)
+  const hazirlik = useHazirlik(isAuthenticated);
 
   // Sayfa ilk yüklendiğinde token kontrolü
   useEffect(() => {
@@ -57,7 +60,7 @@ export function App() {
 
       <div className="flex min-w-0 flex-1 flex-col">
         {/* HeaderBar'a onLogout fonksiyonunu gönderiyoruz */}
-        <HeaderBar activeTab={activeTab} durum={durum} onLogout={handleLogout} />
+        <HeaderBar activeTab={activeTab} durum={durum} veriHatti={veriHattiDurumu(hazirlik)} onLogout={handleLogout} />
 
         <main className="flex-1 overflow-y-auto p-6 sm:p-8">
           {activeTab === 'genel-bakis' && (
@@ -77,7 +80,7 @@ export function App() {
             <LiveMeasure onDurum={setDurum} onGoToVision={() => setActiveTab('goruntu')} />
           )}
 
-          {activeTab === 'kart-testi' && <KartTesti onDurum={setDurum} />}
+          {activeTab === 'kart-testi' && <KartTesti onDurum={setDurum} hazirlik={hazirlik} />}
 
           {activeTab === 'goruntu' && <VisionPage />}
 

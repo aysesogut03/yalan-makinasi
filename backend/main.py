@@ -16,6 +16,7 @@ import veritabani as vt
 import goruntu
 import kart
 import goruntu_sureci
+import hazirlik
 import kart_testi_akisi
 import sinyal_arsivi
 import veri_seti
@@ -522,6 +523,12 @@ async def websocket_endpoint(websocket: WebSocket):
             await asyncio.sleep(1)
     except (WebSocketDisconnect, RuntimeError):
         print("İstemci canlı veri yayınından ayrıldı.")
+
+
+# Teste hazır mı (Kart Testi'ndeki kutu ve bütün sayfalardaki üst rozet; test açık olmasa da)
+@app.get("/api/hazirlik")
+def hazirlik_durumu():
+    return hazirlik.izleyici.durum(goruntu_istemcisi)
 
 
 # 7. Ayarlar ve sistem durumu (Ayarlar sayfası)
