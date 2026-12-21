@@ -235,6 +235,9 @@ def degerlendir(klasor: Path, gizli: str | None = None) -> tuple[dict, dict]:
         # Yalnızca ilk 3 / 5 turun kartlarıyla verilecek tahmin (tur o kadar yapıldıysa)
         "tahmin_3tur": _tahmin([s for s in sorular if s.tur <= 3]) if max(turlar, default=0) >= 3 else None,
         "tahmin_5tur": _tahmin([s for s in sorular if s.tur <= 5]) if max(turlar, default=0) >= 5 else None,
+        # Her tur sonunda (o tura kadarki kartlarla) verilecek tahmin; yalnız gösterilir
+        "tur_tahminleri": [{"tur": r, "tahmin": _tahmin([s for s in sorular if s.tur <= r])}
+                           for r in sorted(turlar)],
         "gizli_sira": None, "dogru": None, "gsr_sira": None, "nabiz_sira": None,
     }
     sonuc["nabiz_kalitesi"], sonuc["gsr_kalitesi"] = kd.kalite_ozeti(klasor)

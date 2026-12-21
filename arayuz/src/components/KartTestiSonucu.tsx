@@ -116,19 +116,30 @@ export const KartTestiSonucu: React.FC<{
         Skor: kartın tepkisinin diğer dört karta göre ne kadar güçlü olduğu (z, GSR %33 + nabız %67). Sağdaki gri sayı: bir üstteki karttan fark. Görüntü işleme sonuca katılmaz (ağırlık 0); aşağıda ayrıca gösterilir.
       </p>
 
-      <div className="mt-4 grid grid-cols-2 gap-3 border-t border-orange-100 pt-4 sm:grid-cols-5">
+      <div className="mt-4 grid grid-cols-2 gap-3 border-t border-orange-100 pt-4 sm:grid-cols-4">
         {[
           ['Yalnız GSR sırası', sonuc.gsr_siralama?.join(', ')],
           ['Yalnız nabız sırası', sonuc.nabiz_siralama?.join(', ')],
-          ['3. tur sonunda tahmin', sonuc.tahmin_3tur],
-          ['5. tur sonunda tahmin', sonuc.tahmin_5tur],
-          ['Yalnız görüntü sırası (tahmine katılmaz)', sonuc.goruntu_siralama?.join(', ')],
         ].map(([ad, deger]) => (
           <div key={ad}>
             <div className="text-[11px] font-bold text-gray-400">{ad}</div>
             <div className="text-xs font-semibold capitalize text-brand-navy">{deger || '--'}</div>
           </div>
         ))}
+        <div className="col-span-2">
+          <div className="text-[11px] font-bold text-gray-400">Her tur sonunda tahmin</div>
+          <div className="mt-1 flex flex-wrap gap-1.5">
+            {(sonuc.tur_tahminleri ?? [
+              ...(sonuc.tahmin_3tur !== undefined ? [{ tur: 3, tahmin: sonuc.tahmin_3tur }] : []),
+              ...(sonuc.tahmin_5tur !== undefined ? [{ tur: 5, tahmin: sonuc.tahmin_5tur }] : []),
+            ]).map((t) => (
+              <span key={t.tur}
+                    className={`rounded-lg px-2 py-1 text-xs font-semibold capitalize ${gizli && t.tahmin === gizli ? 'bg-emerald-100 text-emerald-800' : 'bg-gray-100 text-brand-navy'}`}>
+                <span className="font-bold text-gray-400">{t.tur}. tur</span> {t.tahmin || '--'}
+              </span>
+            ))}
+          </div>
+        </div>
       </div>
 
       {/* Kişi kartını açınca */}

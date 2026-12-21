@@ -61,6 +61,7 @@ export interface KartTestiSonucu {
   nabiz_siralama?: string[];
   tahmin_3tur: string | null;
   tahmin_5tur: string | null;
+  tur_tahminleri?: { tur: number; tahmin: string | null }[];   // her tur sonunda verilecek tahmin
   gizli_sira: number | null;
   dogru: number | null;
   gsr_sira: number | null;
