@@ -114,8 +114,9 @@ Ayarlar ve puanlama `veri_hatti/kart_testi_kararlari.txt`'e uyar; skor yalnızca
 `kart_degerlendir`'i ile hesaplanır, bu yüzden arayüzdeki skor terminal aracıyla birebir aynıdır.
 Kayıtlar `backend/kart_testleri/<kayit_id>/` altına yazılır (kişisel sağlık verisi, git'e girmez).
 Sinyal kesilmesi backend'de anlaşılır (ESP32 yalnızca veri gönderir): GSR elektrot eşiğinin altı,
-2 sn'den uzun atımsızlık ya da canlı klasörün durması. Görüntü testin kalibrasyonu başlarken
-kalibre edilir ve kaydedilir, ama tahmine katılmaz (ağırlık 0).
+2 sn'den uzun atımsızlık ya da canlı klasörün durması. Görüntü test başlarken kaydedilmeye
+başlar; kart testinde görüntünün kendi kalibrasyonu yoktur (ifade skoru boş kalır, pencereler
+yalnız olaylara ve baş hareketine bakar). Tahmine katılmaz (ağırlık 0).
 
 ## Kalibrasyon
 

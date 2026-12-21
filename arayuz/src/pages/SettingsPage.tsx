@@ -411,7 +411,7 @@ export const SettingsPage: React.FC = () => {
 
         {/* Ölçüm süreleri */}
         <section className={KART}>
-          <Baslik ikon={<Timer size={18} />} baslik="Ölçüm süreleri" aciklama="Canlı Ölçüm'deki soru akışı." />
+          <Baslik ikon={<Timer size={18} />} baslik="Ölçüm süreleri" aciklama="Canlı Ölçüm'deki soru akışı. Kart testini etkilemez: kart testinin süreleri sabittir (Kart Testi sayfasında)." />
           {ayarlar ? (
             <div className="space-y-5">
               <SayiAlani
@@ -444,7 +444,7 @@ export const SettingsPage: React.FC = () => {
           <Baslik
             ikon={<Scale size={18} />}
             baslik="Karar ağırlıkları"
-            aciklama="Birleşik tepki skorunda her sinyalin payı. Toplam her zaman %100'e ölçeklenir."
+            aciklama="Soru-cevap oturumunun tepki skorunda her sinyalin payı; toplam %100'e ölçeklenir. Kart testini etkilemez: kart testinde sabit GSR %33, nabız %67, görüntü %0."
           />
           {ayarlar && agirlik ? (
             <div className="space-y-5">

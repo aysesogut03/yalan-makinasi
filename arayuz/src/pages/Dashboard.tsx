@@ -1,5 +1,6 @@
 import React, { useId, useEffect, useState } from 'react';
-import { participantService, api } from '../services/api';
+import { participantService, sessionService, api } from '../services/api';
+import { kartTestiService } from '../services/kartTesti';
 
 interface DashboardProps {
   onGoToMeasure: () => void;
@@ -85,6 +86,7 @@ export const Dashboard: React.FC<DashboardProps> = ({ onGoToMeasure, onGoToNewSe
   const [katilimciSayisi, setKatilimciSayisi] = useState<number>(0);
   const [oturumSayisi, setOturumSayisi] = useState<number>(0);
   const [backendAktif, setBackendAktif] = useState<boolean>(true);
+  const [kartOzeti, setKartOzeti] = useState<{ biten: number; bilinen: number; dogru: number } | null>(null);
 
   // Backend'den dinamik istatistikleri çekme
   useEffect(() => {
@@ -92,6 +94,15 @@ export const Dashboard: React.FC<DashboardProps> = ({ onGoToMeasure, onGoToNewSe
       try {
         const katilimcilar = await participantService.getParticipants();
         setKatilimciSayisi(katilimcilar.length);
+        const [oturumlar, kartTestleri] = await Promise.all([
+          sessionService.getSessions().catch(() => []),
+          kartTestiService.liste().catch(() => []),
+        ]);
+        setOturumSayisi(oturumlar.length);
+        // Kart testi: biten testler, gerçek kartı girilenler ve tahminin doğru çıktığı testler
+        const biten = kartTestleri.filter((t) => t.durum === 'bitti');
+        const bilinen = biten.filter((t) => t.gizli_kart);
+        setKartOzeti({ biten: biten.length, bilinen: bilinen.length, dogru: bilinen.filter((t) => t.dogru === 1).length });
 
         // Backend bağlantısını test etme
         setBackendAktif(true);
@@ -123,6 +134,12 @@ export const Dashboard: React.FC<DashboardProps> = ({ onGoToMeasure, onGoToNewSe
       value: String(oturumSayisi), 
       icon: <IconCheck />, 
       tone: 'bg-emerald-50 text-emerald-600' 
+    },
+    {
+      label: 'KART TESTİ',
+      value: kartOzeti ? `${kartOzeti.biten} · doğru ${kartOzeti.dogru}/${kartOzeti.bilinen}` : '--',
+      icon: <IconCheck />,
+      tone: 'bg-orange-50 text-orange-600'
     },
   ];
 
@@ -209,7 +226,7 @@ export const Dashboard: React.FC<DashboardProps> = ({ onGoToMeasure, onGoToNewSe
       </div>
 
       {/* Metrik Kutuları */}
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-3 sm:gap-6">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 sm:gap-6 lg:grid-cols-4">
         {metrics.map((m) => (
           <div
             key={m.label}

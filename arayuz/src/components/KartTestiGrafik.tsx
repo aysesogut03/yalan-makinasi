@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { GORUNTU_OLAY } from '../services/kartTesti';
+import { GORUNTU_OLAY, degisimYazisi } from '../services/kartTesti';
 import type { GoruntuOlayi, KartOlayi, KartSinyali, PencereGosterimi } from '../services/kartTesti';
 
 // Kart testi grafikleri (Oturum Özeti'ndeki SinyalGrafigi ile aynı çizim dili). Yalnızca gösterim
@@ -159,7 +159,7 @@ const Pencere: React.FC<{
       <svg viewBox={`0 0 ${W} ${H}`} className="h-auto w-full" role="img" aria-label={`${baslik} kart penceresi`}>
         <rect x={x(once[0])} width={x(once[1]) - x(once[0])} y={PT} height={H - PT - PB} fill="#94a3b8" opacity="0.12" />
         <rect x={x(sonra[0])} width={x(sonra[1]) - x(sonra[0])} y={PT} height={H - PT - PB} fill={renk} opacity="0.12" />
-        {[-6, -3, 0, 3, 6, 9].filter((t) => t >= t0 && t <= t1).map((t) => (
+        {[-8, -6, -3, 0, 3, 6, 9].filter((t) => t >= t0 && t <= t1).map((t) => (
           <text key={t} x={x(t)} y={H - 8} textAnchor="middle" fontSize="11" fill="#94a3b8">{t > 0 ? `+${t}` : t} sn</text>
         ))}
         {s.min < 0 && s.max > 0 && <line x1={PL} x2={W - PR} y1={y(0)} y2={y(0)} stroke="rgba(148,163,184,0.35)" />}
@@ -178,7 +178,7 @@ const Pencere: React.FC<{
 // --- Görüntü olayları penceresi (tahmine girmez): her satırda kart anına göre olay işaretleri ---
 type GoruntuSatiri = { ad: string; renk: string; olaylar: [number, GoruntuOlayi][]; gosterim: number; deger: string };
 
-const GoruntuPenceresi: React.FC<{ izgara: number[]; once: [number, number]; sonra: [number, number]; satirlar: GoruntuSatiri[] }> = ({ izgara, once, sonra, satirlar }) => {
+const GoruntuPenceresi: React.FC<{ izgara: number[]; once: [number, number]; sirasinda?: [number, number]; sonra: [number, number]; satirlar: GoruntuSatiri[] }> = ({ izgara, once, sirasinda, sonra, satirlar }) => {
   const W = 900, PL = 90, PR = 190, SATIR = 22, PT = 6, PB = 24;
   const H = PT + satirlar.length * SATIR + PB;
   const t0 = izgara[0], t1 = izgara[izgara.length - 1];
@@ -186,8 +186,9 @@ const GoruntuPenceresi: React.FC<{ izgara: number[]; once: [number, number]; son
   return (
     <svg viewBox={`0 0 ${W} ${H}`} className="h-auto w-full" role="img" aria-label="Görüntü olayları kart penceresi">
       <rect x={x(once[0])} width={x(once[1]) - x(once[0])} y={PT} height={H - PT - PB} fill="#94a3b8" opacity="0.12" />
+      {sirasinda && <rect x={x(sirasinda[0])} width={x(sirasinda[1]) - x(sirasinda[0])} y={PT} height={H - PT - PB} fill="#eab308" opacity="0.12" />}
       <rect x={x(sonra[0])} width={x(sonra[1]) - x(sonra[0])} y={PT} height={H - PT - PB} fill="#a855f7" opacity="0.10" />
-      {[-6, -3, 0, 3, 6, 9].filter((t) => t >= t0 && t <= t1).map((t) => (
+      {[-8, -6, -3, 0, 3, 6, 9].filter((t) => t >= t0 && t <= t1).map((t) => (
         <text key={t} x={x(t)} y={H - 8} textAnchor="middle" fontSize="11" fill="#94a3b8">{t > 0 ? `+${t}` : t} sn</text>
       ))}
       <line x1={x(0)} x2={x(0)} y1={PT} y2={H - PB} stroke="#131B31" strokeWidth="1.2" strokeDasharray="4 3" />
@@ -211,7 +212,7 @@ const GoruntuPenceresi: React.FC<{ izgara: number[]; once: [number, number]; son
 
 const isaretli = (v: number | null | undefined, b: number) => (v == null ? '--' : `${v > 0 ? '+' : ''}${v.toFixed(b)}`);
 
-// --- Kart pencereleri: kart anı (0) çevresinde -6…+9 sn. Tek gösterim ya da beş kartın ortalaması ---
+// --- Kart pencereleri: kart anı (0) çevresinde -8…+9 sn. Tek gösterim ya da beş kartın ortalaması ---
 type Egri = { kart: string; renk: string; kalin: boolean; deger: (number | null)[] };
 
 export const KartPencereleri: React.FC<{ sinyal: KartSinyali; kartlar: string[]; tahmin?: string | null; bitti: boolean }> = ({ sinyal, kartlar, tahmin, bitti }) => {
@@ -229,13 +230,13 @@ export const KartPencereleri: React.FC<{ sinyal: KartSinyali; kartlar: string[];
   const goruntuVar = (sinyal.goruntu?.seri.length ?? 0) > 0;
   const goruntuSatirlari: GoruntuSatiri[] = tek
     ? [{ ad: tek.kart, renk: renk(tek.kart), olaylar: tek.goruntu_olaylari ?? [], gosterim: 1,
-         deger: tek.goruntu_tepki ? `olay ${isaretli(tek.goruntu_tepki.olay, 2)}/sn · hareket ${isaretli(tek.goruntu_tepki.hareket, 3)}` : 'yüz görünmedi' }]
+         deger: tek.goruntu_tepki ? `kart sırası ${isaretli(tek.goruntu_tepki.olay_sirasinda, 2)} · sonrası ${isaretli(tek.goruntu_tepki.olay_sonra, 2)} olay/sn · hareket ${isaretli(tek.goruntu_tepki.hareket, 3)}` : 'yüz görünmedi' }]
     : kartlar.map((kart) => {
         const liste = sayilan.filter((g) => g.kart === kart);
         const tepkiler = liste.map((g) => g.goruntu_tepki).filter(Boolean) as NonNullable<PencereGosterimi['goruntu_tepki']>[];
         const ort = tepkiler.length ? tepkiler.reduce((a, t) => a + t.olay, 0) / tepkiler.length : null;
         return { ad: kart, renk: renk(kart), olaylar: liste.flatMap((g) => g.goruntu_olaylari ?? []), gosterim: liste.length,
-                 deger: ort == null ? 'yüz görünmedi' : `ort. olay ${isaretli(ort, 2)}/sn (${tepkiler.length})` };
+                 deger: ort == null ? 'yüz görünmedi' : `ort. toparlanma ${isaretli(ort, 2)}/sn (${tepkiler.length})` };
       });
 
   if (!hazirlar.length) return <p className="text-xs text-gray-400">Henüz penceresi tamamlanan kart gösterimi yok (kart anından 9 sn sonra hazır olur).</p>;
@@ -258,8 +259,8 @@ export const KartPencereleri: React.FC<{ sinyal: KartSinyali; kartlar: string[];
         {tek ? (
           <span className="text-[11px] text-gray-500">
             <b className="capitalize text-brand-navy">{tek.kart}</b>
-            {tek.gsr_tepki != null && ` · GSR tepkisi ${tek.gsr_tepki.toFixed(1)} mV`}
-            {tek.nabiz_tepki != null && ` · nabız tepkisi ${tek.nabiz_tepki > 0 ? '+' : ''}${tek.nabiz_tepki.toFixed(1)} BPM`}
+            {tek.gsr_tepki != null && ` · GSR ${degisimYazisi(tek.gsr_tepki, 'mV')}${tek.gsr_tepki > 0 ? ' (terleme)' : ''}`}
+            {tek.nabiz_tepki != null && ` · nabız ${degisimYazisi(tek.nabiz_tepki, 'BPM')}`}
             {tek.iptal ? ' · tahmine girmez' : ''}
           </span>
         ) : kartlar.map((k) => (
@@ -285,9 +286,10 @@ export const KartPencereleri: React.FC<{ sinyal: KartSinyali; kartlar: string[];
               </span>
             ))}
           </div>
-          <GoruntuPenceresi izgara={izgara} once={p.goruntu_once} sonra={p.goruntu_sonra} satirlar={goruntuSatirlari} />
+          <GoruntuPenceresi izgara={izgara} once={p.goruntu_once} sirasinda={p.goruntu_sirasinda} sonra={p.goruntu_sonra} satirlar={goruntuSatirlari} />
           <p className="text-[11px] text-gray-400">
-            Tepki: sonraki {p.goruntu_sonra[1]} sn'de saniyedeki olay sayısı eksi önceki {-p.goruntu_once[0]} sn'dekinin. Pencereyi görüntü ekibi kesinleştirecek.
+            Gri: taban ({p.goruntu_once[0]}..{p.goruntu_once[1]} sn) · sarı: kart ekranda (kırpma bastırılır) · mor: kart sonrası (kırpma toparlanır).
+            Saniyedeki olay sayısı tabana göre; toparlanma = kart sonrası eksi kart sırası. Tahmine katılmaz.
           </p>
         </div>
       )}

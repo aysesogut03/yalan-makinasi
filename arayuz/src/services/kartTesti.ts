@@ -137,8 +137,10 @@ export interface KayitliKartTesti {
 export type GoruntuOlayi = 'kirpma' | 'bakis_kacirma' | 'mikro_ifade' | 'dokunma' | 'bas_jesti';
 
 export interface GoruntuTepkisi {
-  olay: number;             // sonra - önce, saniyedeki olay sayısı farkı (toplam)
-  hareket: number | null;   // ortalama baş hareketi farkı
+  olay: number;             // saniyedeki olay: kart sonrası (3..6) - kart sırası (0..3), toparlanma
+  olay_sirasinda?: number;  // kart sırası (0..3) - taban (-8..-2)
+  olay_sonra?: number;      // kart sonrası (3..6) - taban
+  hareket: number | null;   // kart sırasındaki ortalama baş hareketi - taban
   turler: Record<GoruntuOlayi, number>;
 }
 
@@ -156,10 +158,10 @@ export interface KartSinyali {
   bas: number;
   gsr: [number, number][];      // [oturum başından sn, mV]
   nabiz: [number, number][];    // [sn, BPM]
-  izgara: number[];             // kart anına göre sn (-6 … +9)
+  izgara: number[];             // kart anına göre sn (-8 … +9)
   pencereler: {
     gsr_once: [number, number]; gsr_sonra: [number, number]; nabiz_once: [number, number]; nabiz_sonra: [number, number];
-    goruntu_once: [number, number]; goruntu_sonra: [number, number];
+    goruntu_once: [number, number]; goruntu_sirasinda?: [number, number]; goruntu_sonra: [number, number];
   };
   goruntu: { seri: [number, number, number | null][]; olaylar: [number, GoruntuOlayi][] };   // [sn, yüz var, hareket]
   gosterimler: PencereGosterimi[];
@@ -224,6 +226,10 @@ export function useKartTestiStream() {
 
   return { test, bagli, setTest };
 }
+
+// Tepki "önce − sonra" diye hesaplanır: artı = değer düştü. Ekranda işaret yerine "düştü / yükseldi" yazılır.
+export const degisimYazisi = (v: number | null | undefined, birim: string, b = 1) =>
+  v == null || !Number.isFinite(v) ? '--' : Math.abs(v) < 0.05 ? `değişmedi` : `${Math.abs(v).toFixed(b)} ${birim} ${v > 0 ? 'düştü' : 'yükseldi'}`;
 
 export const GUVEN_ETIKET: Record<string, { ad: string; renk: string; yuzde: string }> = {
   dusuk: { ad: 'Düşük', renk: 'bg-gray-100 text-gray-600', yuzde: '~%48' },

@@ -12,6 +12,8 @@ import {
 } from '../services/kartTesti';
 import type { BaglantiDurumu } from '../services/websocket';
 import type { Hazirlik } from '../services/hazirlik';
+import { useGoruntuStream } from '../services/goruntu';
+import { KameraKarti } from './VisionPage';
 
 // Kart testi (veri_hatti/kart_testi_kararlari.txt, 6. bölüm): hazırlık, test sırasında ilerleme ve
 // "bozuldu" düğmesi, tüm test ve kart pencereleri grafikleri, bitiş ve sonuç. Akış backend'de yürür;
@@ -423,7 +425,38 @@ const EtkinTest: React.FC<{ test: EtkinKartTesti; onTest: (t: EtkinKartTesti) =>
 };
 
 // --- Grafik kartları (tüm test + kart pencereleri) ---
-const Grafikler: React.FC<{ sinyal: KartSinyali | null; olaylar: KartOlayi[]; kartlar: string[]; tahmin?: string | null; bitti: boolean }> = ({ sinyal, olaylar, kartlar, tahmin, bitti }) => (
+// Testin geneli (test açılmadan önceki pay hariç): ortalama nabız ve aralığı, GSR aralığı
+const TestOzeti: React.FC<{ sinyal: KartSinyali }> = ({ sinyal }) => {
+  const nb = sinyal.nabiz.filter((p) => p[0] >= 0).map((p) => p[1]);
+  const gs = sinyal.gsr.filter((p) => p[0] >= 0).map((p) => p[1]);
+  if (!nb.length && !gs.length) return null;
+  const ort = (v: number[]) => v.reduce((a, b) => a + b, 0) / v.length;
+  const enk = (v: number[]) => v.reduce((a, b) => Math.min(a, b), Infinity);
+  const enb = (v: number[]) => v.reduce((a, b) => Math.max(a, b), -Infinity);
+  return (
+    <div className="mb-3 flex flex-wrap gap-x-6 gap-y-1 text-xs text-gray-600">
+      {nb.length > 0 && <span>Ortalama nabız <b className="text-brand-navy">{ort(nb).toFixed(0)} BPM</b> ({enk(nb).toFixed(0)}–{enb(nb).toFixed(0)})</span>}
+      {gs.length > 0 && <span>GSR ortalama <b className="text-brand-navy">{ort(gs).toFixed(0)} mV</b> ({enk(gs).toFixed(0)}–{enb(gs).toFixed(0)}, düşük = terli)</span>}
+    </div>
+  );
+};
+
+// Operatör için canlı kamera (yüz ağı çizili). Yalnız bu ekranda; kişinin telefonunda gösterilmez, kaydedilmez.
+const KameraOnizleme: React.FC = () => {
+  const { durum, son } = useGoruntuStream(true);
+  return (
+    <div className="rounded-3xl border border-gray-100 bg-white p-4 shadow-card">
+      <div className="mb-2 flex items-center gap-2 text-xs font-bold text-brand-navy">
+        <Camera size={14} className="text-brand-orange" /> Kamera (yalnız operatör görür)
+      </div>
+      <div className="mx-auto max-w-sm">
+        <KameraKarti son={son} videoUrl={durum?.video_url} kayitOturumId={null} telefon={durum?.kaynak === 'tarayici'} />
+      </div>
+    </div>
+  );
+};
+
+export const Grafikler: React.FC<{ sinyal: KartSinyali | null; olaylar: KartOlayi[]; kartlar: string[]; tahmin?: string | null; bitti: boolean }> = ({ sinyal, olaylar, kartlar, tahmin, bitti }) => (
   <>
     <div className="rounded-3xl border border-gray-100 bg-white p-6 shadow-card">
       <div className="mb-3 flex flex-wrap items-center gap-x-4 gap-y-1">
@@ -433,6 +466,7 @@ const Grafikler: React.FC<{ sinyal: KartSinyali | null; olaylar: KartOlayi[]; ka
         <span className="flex items-center gap-1 text-[11px] text-gray-500"><span className="h-0.5 w-4 bg-[#FB7C45]" /> Nabız (BPM)</span>
         <span className="text-[11px] text-gray-400">Kesikli: kart anı (T = tampon, gri = sayılmaz) · kırmızı: kesilme · alt bant: görüntü olayları (gri = yüz yok)</span>
       </div>
+      {sinyal && <TestOzeti sinyal={sinyal} />}
       {sinyal ? <KartTestiGrafigi sinyal={sinyal} olaylar={olaylar} /> : (
         <p className="text-xs text-gray-400">Ölçüm dosyaları bu bilgisayarda olmadığı için grafik gösterilemiyor.</p>
       )}
@@ -443,7 +477,7 @@ const Grafikler: React.FC<{ sinyal: KartSinyali | null; olaylar: KartOlayi[]; ka
           <Spade size={16} className="text-brand-orange" />
           <h3 className="text-base font-bold text-brand-navy">Kart pencereleri</h3>
           <span className="text-[11px] text-gray-400">
-            Kart anının 6 sn öncesinden 9 sn sonrasına · gölge: tahminde kullanılan pencereler (önce gri, sonra renkli)
+            Kart anının 8 sn öncesinden 9 sn sonrasına · gölge: tahminde kullanılan pencereler (önce gri, sonra renkli)
           </span>
         </div>
         <KartPencereleri sinyal={sinyal} kartlar={kartlar} tahmin={tahmin} bitti={bitti} />
@@ -452,10 +486,10 @@ const Grafikler: React.FC<{ sinyal: KartSinyali | null; olaylar: KartOlayi[]; ka
   </>
 );
 
-export const KartTesti: React.FC<{ onDurum?: (durum: BaglantiDurumu) => void; hazirlik?: Hazirlik | null }> = ({ onDurum, hazirlik = null }) => {
+export const KartTesti: React.FC<{ onDurum?: (durum: BaglantiDurumu) => void; hazirlik?: Hazirlik | null; acilacakId?: string | null }> = ({ onDurum, hazirlik = null, acilacakId = null }) => {
   const { test, bagli, setTest } = useKartTestiStream();
   const [gecmis, setGecmis] = useState<KayitliKartTesti[]>([]);
-  const [seciliId, setSeciliId] = useState<string | null>(null);
+  const [seciliId, setSeciliId] = useState<string | null>(acilacakId);   // Oturum Geçmişi'nden gelinirse o test açılır
   const [secili, setSecili] = useState<KayitliKartTesti | null>(null);
   const [sonuc, setSonuc] = useState<Sonuc | null>(null);
   const [sinyal, setSinyal] = useState<KartSinyali | null>(null);
@@ -601,10 +635,11 @@ export const KartTesti: React.FC<{ onDurum?: (durum: BaglantiDurumu) => void; ha
             />
             <SensorCard
               label="GSR" unit="mV" color="#4F8CFF" icon={<Droplets size={18} />} history={gsrGecmis}
-              value={s.gsr != null && etkin.veri_var ? s.gsr.toFixed(0) : undefined}
+              value={s.gsr != null && etkin.veri_var && s.elektrot !== false ? s.gsr.toFixed(0) : undefined}
               status={!etkin.veri_var ? 'Veri yok' : s.elektrot === false ? 'Elektrot yok' : 'Canlı'}
             />
           </div>
+          {etkin.goruntu && <KameraOnizleme />}
           {grafikDurumu && (
             <Grafikler sinyal={canliSinyal} olaylar={etkin.olaylar} kartlar={etkin.ayar.kartlar} bitti={false} />
           )}

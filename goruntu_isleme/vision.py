@@ -459,7 +459,7 @@ class VisionAnalyzer:
             else:                       # yüz görünmedi, aynı süreyle yeniden dene
                 self.recalibrate(self.calib_sure)
         score = None
-        if valid and not calibrating:
+        if valid and not calibrating and (self.model or self.baseline is not None):
             score = self._score(feats)
         if score is not None:           # ani sıçramaları yumuşat
             # model modunda saniyelik tahmin gürültülü: ~6 sn'lik yumuşatma

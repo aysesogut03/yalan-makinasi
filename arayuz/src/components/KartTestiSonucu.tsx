@@ -1,6 +1,6 @@
 import React from 'react';
 import { AlertTriangle, Spade } from 'lucide-react';
-import { GUVEN_ETIKET, KartTestiSonucu as Sonuc } from '../services/kartTesti';
+import { GUVEN_ETIKET, KartTestiSonucu as Sonuc, degisimYazisi } from '../services/kartTesti';
 
 // Kart testinin sonucu: en güçlü tepkinin çıktığı kart, güven, sıralama. Sonuç "yalan" diye değil
 // "en güçlü tepki bu kartta" diye yazılır. Bütün sayılar backend'den (veri hattının değerlendirmesi)
@@ -102,8 +102,9 @@ export const KartTestiSonucu: React.FC<{
             <span className="w-14 text-right font-mono text-[11px] tabular-nums text-gray-400" title="Bir üstteki karttan skor farkı">
               {i > 0 && k.skor != null && sonuc.kartlar[i - 1].skor != null ? `−${((sonuc.kartlar[i - 1].skor as number) - k.skor).toFixed(2)}` : ''}
             </span>
-            <span className="hidden w-40 text-right text-[11px] text-gray-400 sm:inline">
+            <span className="hidden w-48 text-right text-[11px] leading-tight text-gray-400 sm:inline">
               GSR z {sayi(k.gsr_z, 1)} · nabız z {sayi(k.nabiz_z, 1)} · {k.soru_sayisi} kez
+              <br />ort. GSR {degisimYazisi(k.gsr_mv, 'mV')} · nabız {degisimYazisi(k.nabiz_bpm, 'BPM')}
             </span>
             <span className="w-20 text-right">
               {gizli === k.kart && <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-700">Gerçek kart</span>}

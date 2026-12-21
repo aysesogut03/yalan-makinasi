@@ -7,6 +7,7 @@ import {
 } from '../services/api';
 import { GoruntuOturumOzeti } from '../components/GoruntuOturumOzeti';
 import { KararRozeti } from '../components/KararRozeti';
+import { KartTestiOzeti } from '../components/KartTestiOzeti';
 
 // Oturum Özeti: kalibrasyon (kişinin normal değerleri), soru soru tepkiler, yalan oranı ve
 // GSR/nabız grafiği. Analiz backend'de yapılır (backend/analiz.py); bu sayfa açılınca analiz
@@ -77,7 +78,7 @@ const SinyalGrafigi: React.FC<{ sinyal: OturumSinyali }> = ({ sinyal }) => {
   );
 };
 
-export const SessionSummary: React.FC = () => {
+const SoruOturumuOzeti: React.FC = () => {
   const [oturumlar, setOturumlar] = useState<OturumDetay[]>([]);
   const [seciliId, setSeciliId] = useState<number | null>(null);
   const [oturum, setOturum] = useState<OturumDetay | null>(null);
@@ -159,10 +160,10 @@ export const SessionSummary: React.FC = () => {
   }
   if (!oturum) {
     return (
-      <div className="mx-auto mt-12 max-w-xl rounded-3xl border border-gray-100 bg-white p-12 text-center shadow-card">
+      <div className="rounded-2xl border border-gray-100 bg-white p-6 text-center shadow-card">
         <Activity className="mx-auto mb-3 text-brand-orange" size={32} />
-        <h3 className="text-base font-bold text-brand-navy">Oturum bulunamadı</h3>
-        <p className="mt-1 text-xs text-gray-400">Özet için önce Yeni Oturum'dan bir test yapıp Durdur'a basın.</p>
+        <h3 className="text-base font-bold text-brand-navy">Soru-cevap oturumu yok</h3>
+        <p className="mt-1 text-xs text-gray-400">Kart testlerinin özeti yukarıda. Soru-cevap özeti için Yeni Oturum'dan bir test yapıp Durdur'a basın.</p>
       </div>
     );
   }
@@ -386,5 +387,13 @@ export const SessionSummary: React.FC = () => {
     </div>
   );
 };
+
+// Oturum Özeti: üstte kart testi özeti (son biten test), altta soru-cevap oturumunun özeti
+export const SessionSummary: React.FC = () => (
+  <div className="max-w-6xl animate-fadeUp space-y-10">
+    <KartTestiOzeti />
+    <SoruOturumuOzeti />
+  </div>
+);
 
 export default SessionSummary;

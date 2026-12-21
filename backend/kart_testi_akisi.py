@@ -126,7 +126,11 @@ def olcumleri_kopyala(kaynaklar: list[Path], hedef: Path, bas: float, son: float
 
 
 # --- görüntü (kart_testi_kararlari.txt, 8. bölüm): tahmine KATILMAZ (ağırlık 0), gösterilir ve kaydedilir ---
-GORUNTU_ONCE, GORUNTU_SONRA = (-2.0, 0.0), (0.0, 5.0)   # öneri pencereleri; görüntü ekibi kesinleştirecek
+# Görüntü pencereleri (kart 3 sn ekranda): taban -8..-2 (önceki kartın etkisi geçmiş, yeni kart beklentisi
+# başlamamış; 2 sn'lik taban göz kırpma için çok kısa), kart sırasında 0..3 (kırpma bastırılır), kart
+# sonrasında 3..6 (kırpma toparlanır). Tek 0..5 penceresi bu iki zıt etkiyi birbirine katıyordu
+# (Leal & Vrij 2008; Peth ve ark. 2013; Marchak 2013). Tahmine katılmaz (ağırlık 0).
+GORUNTU_ONCE, GORUNTU_SIRASINDA, GORUNTU_SONRA = (-8.0, -2.0), (0.0, 3.0), (3.0, 6.0)
 GORUNTU_OLAYLARI = ("kirpma", "bakis_kacirma", "mikro_ifade", "dokunma", "bas_jesti")
 GORUNTU_SUTUNLARI = ["t", "yuz_var", "kalibrasyon", "ifade_skoru", "hareket", "kirpma_dk", "bakis_kacirma", "mikro_ifade"]
 
@@ -140,24 +144,28 @@ def goruntu_oku(klasor: Path) -> tuple[list[tuple[float, int, float | None]], li
 
 
 def goruntu_tepkisi(seri: list, olaylar: list, t: float) -> dict | None:
-    """Kart anına göre görüntü tepkisi: sonra (0..5 sn) ile önce (-2..0 sn) arasındaki saniyedeki olay
-    sayısı farkı (türe göre ve toplam) ve ortalama baş hareketi farkı. İki pencerede de yüz görünmüyorsa None."""
+    """Kart anına göre görüntü tepkisi. Saniyedeki olay sayısı: sirasinda = (0..3) - taban,
+    sonra = (3..6) - taban, olay = (3..6) - (0..3) (bastırma sonrası toparlanma; türe göre de).
+    hareket = kart sırasındaki ortalama baş hareketi - taban. Pencerelerden birinde yüz yoksa None."""
     def yuzlu(a, b):
         return [s for s in seri if a <= s[0] - t <= b and s[1]]
-    once, sonra = yuzlu(*GORUNTU_ONCE), yuzlu(*GORUNTU_SONRA)
-    if not once or not sonra:
+    once, sirasinda, sonra = yuzlu(*GORUNTU_ONCE), yuzlu(*GORUNTU_SIRASINDA), yuzlu(*GORUNTU_SONRA)
+    if not once or not sirasinda or not sonra:
         return None
-    sure_once, sure_sonra = GORUNTU_ONCE[1] - GORUNTU_ONCE[0], GORUNTU_SONRA[1] - GORUNTU_SONRA[0]
 
-    def sayi(tur, a, b):
-        return sum(1 for o in olaylar if o[1] == tur and a <= o[0] - t < b)
-    turler = {tur: round(sayi(tur, *GORUNTU_SONRA) / sure_sonra - sayi(tur, *GORUNTU_ONCE) / sure_once, 3)
-              for tur in GORUNTU_OLAYLARI}
+    def hiz(tur, pencere):
+        a, b = pencere
+        return sum(1 for o in olaylar if (tur is None or o[1] == tur) and a <= o[0] - t < b) / (b - a)
+    turler = {tur: round(hiz(tur, GORUNTU_SONRA) - hiz(tur, GORUNTU_SIRASINDA), 3) for tur in GORUNTU_OLAYLARI}
+    taban = hiz(None, GORUNTU_ONCE)
     hareket_once = [s[2] for s in once if s[2] is not None]
-    hareket_sonra = [s[2] for s in sonra if s[2] is not None]
-    hareket = (round(st.mean(hareket_sonra) - st.mean(hareket_once), 4)
-               if hareket_once and hareket_sonra else None)
-    return {"olay": round(sum(turler.values()), 3), "hareket": hareket, "turler": turler}
+    hareket_sirasinda = [s[2] for s in sirasinda if s[2] is not None]
+    hareket = (round(st.mean(hareket_sirasinda) - st.mean(hareket_once), 4)
+               if hareket_once and hareket_sirasinda else None)
+    return {"olay": round(sum(turler.values()), 3),
+            "olay_sirasinda": round(hiz(None, GORUNTU_SIRASINDA) - taban, 3),
+            "olay_sonra": round(hiz(None, GORUNTU_SONRA) - taban, 3),
+            "hareket": hareket, "turler": turler}
 
 
 def goruntu_kartlari(klasor: Path) -> list[dict]:
@@ -594,7 +602,6 @@ class KartTesti:
         if self.goruntu is None:
             return
         self._olay("goruntu_basladi")
-        self.goruntu.kalibrasyon_iste(self.ayar["kalibrasyon_sn"])
         seri = open(self.klasor / "goruntu.csv", "w", newline="", encoding="utf-8")
         olay = open(self.klasor / "goruntu_olaylari.csv", "w", newline="", encoding="utf-8")
         self._goruntu_dosyalari = (seri, olay, csv.writer(seri), csv.writer(olay))
@@ -664,7 +671,7 @@ class KartTesti:
 
 
 # --- sinyal (arayüzün grafikleri için) ---
-PENCERE = (-6.0, 9.0)     # kart ekranı: kart anının 6 sn öncesinden 9 sn sonrasına (6d)
+PENCERE = (-8.0, 9.0)     # kart ekranı: kart anının 8 sn öncesinden 9 sn sonrasına (6d; görüntü tabanı -8..-2)
 ADIM = 0.1                # pencerelerin ortak zaman ızgarası (5 kartın ortalama eğrisi için)
 HAZIR_SN = 9.0            # kartın tepkisi kart anından bu kadar sonra hesaplanabilir (4. bölüm)
 NABIZ_TUTMA_SN = 3.0      # ızgarada son nabız değeri bu kadar süre geçerli sayılır
@@ -737,7 +744,7 @@ def sinyal(klasorler: list[Path], gosterimler: list[dict], bas: float, son: floa
         "izgara": izgara,
         "pencereler": {"gsr_once": kd.GSR_ONCE, "gsr_sonra": kd.GSR_SONRA,
                        "nabiz_once": kd.NABIZ_ONCE, "nabiz_sonra": kd.NABIZ_SONRA,
-                       "goruntu_once": GORUNTU_ONCE, "goruntu_sonra": GORUNTU_SONRA},
+                       "goruntu_once": GORUNTU_ONCE, "goruntu_sirasinda": GORUNTU_SIRASINDA, "goruntu_sonra": GORUNTU_SONRA},
         "goruntu": {"seri": [[round(t - bas, 2), y, h] for t, y, h in g_seri if t >= bas],
                     "olaylar": [[round(t - bas, 2), tur] for t, tur in g_olaylar if t >= bas]},
         "gosterimler": pencereler,

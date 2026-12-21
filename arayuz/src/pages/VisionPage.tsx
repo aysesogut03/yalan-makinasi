@@ -38,7 +38,7 @@ const sayi = (v: number | null | undefined, basamak = 1) =>
   typeof v === 'number' && Number.isFinite(v) ? v.toFixed(basamak) : '--';
 
 // --- Kamera görüntüsü ---
-const KameraKarti: React.FC<{ son: GoruntuMesaji | null; videoUrl?: string; kayitOturumId: number | null; telefon?: boolean }> = ({
+export const KameraKarti: React.FC<{ son: GoruntuMesaji | null; videoUrl?: string; kayitOturumId: number | null; telefon?: boolean }> = ({
   son, videoUrl, kayitOturumId, telefon,
 }) => {
   const [hata, setHata] = useState(false);

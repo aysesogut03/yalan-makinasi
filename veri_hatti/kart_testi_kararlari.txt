@@ -139,7 +139,7 @@ Operatör ekranı (kişinin göremeyeceği yerde):
      "Bu kart bozuldu" düğmesi (ani ses, öksürük, kıpırdama), o anki kartı işaretler.
   c) Tüm test ekranı: baştan sona GSR ve nabız grafiği; üzerinde aşama çizgileri (kalibrasyon,
      turlar, molalar) ve her kart anı işaretli.
-  d) Kart ekranı: her gösterim için kart anının -6 sn öncesinden +9 sn sonrasına kadar olan
+  d) Kart ekranı: her gösterim için kart anının -8 sn öncesinden +9 sn sonrasına kadar olan
      bölüm; tahminde kullanılan pencereler gölgeli (GSR -2..0 ve 1..6 sn, nabız -6..0 ve 1..8 sn).
      Test bitince 5 kartın ortalama eğrileri üst üste.
   e) Bitiş: bozulan kartlar, sonra sonuç: tahmin, güven, kart sıralaması, yalnız GSR'a ve yalnız
@@ -193,8 +193,13 @@ Bugünkü dosyalar (her test için bir kayıt klasörü, veri_hatti/kayitlar/TAR
       2) KART ANI VERİSİ: her kart gösterimi için, kart anına göre ayrı bir pencere. Sensörlerde
          kullanılan pencerelerle aynı mantık: kart anından önce bir "önce" bölümü ve sonra bir
          "sonra" bölümü; tepki = sonra - önce. Sensör pencereleri: GSR -2..0 / 1..6 sn,
-         nabız -6..0 / 1..8 sn. Görüntü için en uygun pencere görüntü ekibince belirlenir
-         (öneri: önce -2..0, sonra 0..5 sn) ve sabit tutulur.
+         nabız -6..0 / 1..8 sn. Görüntü pencereleri (21 Aralık, literatüre göre):
+         taban -8..-2, kart sırasında 0..3, kart sonrasında 3..6 sn. Kart ekrandayken göz
+         kırpma bastırılır, kart kalkınca toparlanır; tek 0..5 penceresi bu iki zıt etkiyi
+         birbirine katıyordu. 2 sn'lik taban da kırpma için çok kısaydı (dakikada ~15-20
+         kırpma) ve sabit 20 sn aralıkta yeni kart beklentisiyle kirleniyordu.
+         Toparlanma = (3..6) - (0..3) saniyedeki olay; hareket = (0..3) - taban.
+         Kart ekranında görüntü için kendi kalibrasyon yoktur (ifade skoru boş kalır).
   - Görüntü şimdilik TAHMİNE KATILMAZ (ağırlık 0). Kart ekranında ayrıca gösterilir ve
     kaydedilir. Kendi testlerimizde gizli kartı ayırdığı gösterilirse, ağırlığı sonra eklenir.
   - Kart anlarını almak için sorular.csv (ya da veritabanındaki gösterimler) kullanılır;

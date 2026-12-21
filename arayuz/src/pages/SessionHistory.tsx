@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { History, Calendar, User, Activity, AlertCircle, FileText } from 'lucide-react';
 import { sessionService, participantService } from '../services/api';
+import { KartTestleriListesi } from '../components/KartTestleriListesi';
 
 interface Oturum {
   id: number;
@@ -18,7 +19,7 @@ interface Katilimci {
   ad_soyad: string;
 }
 
-export const SessionHistory: React.FC = () => {
+export const SessionHistory: React.FC<{ onKartTestiAc?: (kayitId: string) => void }> = ({ onKartTestiAc }) => {
   const [oturumlar, setOturumlar] = useState<Oturum[]>([]);
   const [katilimcilar, setKatilimcilar] = useState<Record<number, string>>({});
   const [loading, setLoading] = useState<boolean>(true);
@@ -144,6 +145,8 @@ export const SessionHistory: React.FC = () => {
           </div>
         )}
       </div>
+
+      <KartTestleriListesi onAc={onKartTestiAc} />
     </div>
   );
 };

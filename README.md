@@ -225,7 +225,7 @@ Kesilmeler test olaylarına yazılır ve grafikte kırmızıyla işaretlenir.
 
 - **Kart testinde kayıt:** kamera test boyunca kaydedilir (`goruntu.csv`, `goruntu_olaylari.csv`). Olaylar kart anına göre sayılır: önceki pencere −2..0 sn, sonraki pencere 0..5 sn.
   - Bu olaylar ekranda gösterilir ama **tahmine katılmaz** (ağırlık 0); pencereyi görüntü ekibi kesinleştirecek.
-- **Kalibrasyon:** görüntü sunucusu açılışta kendiliğinden kalibre olmaz. Kalibrasyon testle birlikte ve testin kalibrasyonuyla aynı sürede başlar: kart testinde kart testinin kalibrasyon süresi, Canlı Ölçüm'de Ayarlar'daki süre.
+- **Kalibrasyon:** görüntü sunucusu açılışta kendiliğinden kalibre olmaz. Kart testinde görüntünün kendi kalibrasyonu yoktur (ifade skoru boş kalır; kart pencereleri yalnız olaylara ve baş hareketine bakar). Canlı Ölçüm'de kalibrasyon ölçümle birlikte, Ayarlar'daki sürede başlar.
 - **Telefon kamerası:** `veri-hatti` dalındaki gibidir (telefonun tarayıcısı, `GORUNTU_KAMERA=tarayici`). Telefon bağlanana kadar Kart Testi rozeti "Telefon kamerası bekleniyor" der.
 
 ### Güvenlik

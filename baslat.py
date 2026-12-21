@@ -4,7 +4,9 @@
 #
 # AYRINTI: Her parça kendi klasöründe, kendi ortamıyla çalışır; bu dosya yalnızca onları
 #   sırayla açar, kapılarının açılmasını bekler ve çıktılarını başlarına etiket koyarak tek
-#   pencerede gösterir. Parçalardan biri beklenmedik şekilde kapanırsa hepsi kapatılır.
+#   pencerede gösterir. Parçalardan biri beklenmedik şekilde kapanırsa hepsi kapatılır; yalnız
+#   görüntü (tahmine girmez) kapanırsa sistemin geri kalanı ve süren test açık kalır, görüntü
+#   en çok 3 kez yeniden açılır.
 #   Yalnızca Python'un kendi kütüphanelerini kullanır; macOS ve Windows'ta çalışır.
 #   Yeni bir bilgisayarda bir kez:
 #     python3 baslat.py --kur              ortamları ve paketleri kurar
@@ -191,6 +193,18 @@ class Yonetici:
             time.sleep(0.3)
         raise RuntimeError(f"{parca.ad} {parca.bekleme_s:.0f} saniyede hazır olmadı")
 
+    def yeniden_baslat(self, parca: Parca) -> bool:
+        """Kapanan parçayı listeden çıkarıp yeniden açar; açılamazsa False (sistem açık kalır)."""
+        self._parcalar.remove(parca)
+        try:
+            self.baslat(parca)
+            return True
+        except (OSError, RuntimeError) as hata:
+            if parca in self._parcalar and parca.surec.poll() is not None:
+                self._parcalar.remove(parca)
+            self.yaz("başlatıcı", f"{parca.ad} yeniden açılamadı: {hata}")
+            return False
+
     def kapanan_var_mi(self) -> Parca | None:
         return next((p for p in self._parcalar if p.surec.poll() is not None), None)
 
@@ -217,6 +231,10 @@ class Yonetici:
                 return
             except subprocess.TimeoutExpired:
                 continue
+
+
+GORUNTU_PARCALARI = ("görüntü", "sahte görüntü")
+GORUNTU_YENIDEN_DENEME = 3
 
 
 def parcalari_hazirla(argumanlar: argparse.Namespace) -> tuple[list[Parca], str | None]:
@@ -425,8 +443,20 @@ def main(argv: list[str] | None = None) -> int:
         yonetici.yaz("başlatıcı", f"sistem hazır: {ARAYUZ_ADRESI}  (giriş: admin / 123, kapatmak için Ctrl+C)")
         if not argumanlar.tarayici_yok:
             webbrowser.open(ARAYUZ_ADRESI)
+        goruntu_denemesi = 0
         while True:
             kapanan = yonetici.kapanan_var_mi()
+            if kapanan and kapanan.ad in GORUNTU_PARCALARI:
+                # Görüntü tahmine girmez: çökmesi ESP'yi, backend'i ve süren kart testini durdurmasın
+                goruntu_denemesi += 1
+                if goruntu_denemesi > GORUNTU_YENIDEN_DENEME:
+                    yonetici._parcalar.remove(kapanan)
+                    yonetici.yaz("başlatıcı", f"{kapanan.ad} {GORUNTU_YENIDEN_DENEME} kez kapandı; görüntüsüz devam ediliyor")
+                    continue
+                yonetici.yaz("başlatıcı", f"{kapanan.ad} kapandı; sistem açık kalıyor, görüntü yeniden açılıyor "
+                                          f"({goruntu_denemesi}/{GORUNTU_YENIDEN_DENEME})")
+                yonetici.yeniden_baslat(kapanan)
+                continue
             if kapanan:
                 yonetici.yaz("başlatıcı", f"{kapanan.ad} kapandı; bütün sistem kapatılıyor")
                 return 1
