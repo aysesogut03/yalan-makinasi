@@ -72,7 +72,7 @@ KISI_KODU = re.compile(r"^[A-Z]{1,3}\d{1,4}$")   # isim değil: K1, K2...
 
 
 VT_SONUC_ALANLARI = ("tahmin", "gizli_sira", "dogru", "skor1", "skor2", "fark", "guven", "gsr_sira", "nabiz_sira",
-                     "nabiz_kalitesi", "gsr_kalitesi", "tahmin_3tur", "tahmin_5tur", "kartlar")
+                     "nabiz_kalitesi", "gsr_kalitesi", "tahmin_3tur", "tahmin_5tur", "tur_tahminleri", "kartlar")
 
 
 class TestDurdu(Exception):
