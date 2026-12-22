@@ -83,7 +83,7 @@ def csv_oku(yol: Path) -> list[dict[str, str]]:
         return list(csv.DictReader(dosya))
 
 
-@unittest.skipUnless(PYSERIAL_VAR, "pyserial kurulu değil (README.md, 7. bölüm)")
+@unittest.skipUnless(PYSERIAL_VAR, "pyserial kurulu değil (README.md, 3. bölüm)")
 class HataliVeriTestleri(unittest.TestCase):
     def setUp(self):
         self._gecici = tempfile.TemporaryDirectory()

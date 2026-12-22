@@ -1,6 +1,6 @@
-# KALİTE: Bir kaydın modelin veri seti için uygun olup olmadığını ölçer.
+# KART TESTİ: Gizli kartı bulan testin çekirdeği ve sensörleri test öncesi sınayan araçlar.
 #
-# BU DOSYA (kalite/gsr_tepki_testi.py): GSR bu kişide tepki veriyor mu? Derin nefes testiyle sınar.
+# BU DOSYA (kart_testi/gsr_tepki_testi.py): GSR bu kişide tepki veriyor mu? Derin nefes testiyle sınar.
 #
 # AYRINTI: GSR'ın gürültüsü ve seviyesi iyi olsa da bazı kişilerde terleme tepkisi hiç olmaz
 #   (veri setlerinde %10–50) ya da elektrot teması zayıf olur. Ayırmak için: 1 dk sakin oturma,
@@ -11,10 +11,10 @@
 #   Dinlenmedeki kendiliğinden tepkiler de sayılır (kart testinde gürültü yaratırlar). Yönerge
 #   terminalde (ve --ekran verilirse kişinin önündeki ekranda) yazar; Enter'a operatör basar,
 #   kişi hiçbir tuşa dokunmaz. Deneme anları kayıt klasöründeki gsr_tepki.csv'ye yazılır.
-#   Kullanım (veri_hatti klasöründen):
-#     .venv/bin/python -m kalite.gsr_tepki_testi --adres /dev/cu.usbserial-0001
-#     .venv/bin/python -m kalite.gsr_tepki_testi --adres /dev/cu.usbserial-0001 --ekran
-#     .venv/bin/python -m kalite.gsr_tepki_testi --degerlendir kayitlar/2026-12-18_12-50-25
+#   Kullanım (proje kökünden):
+#     veri_hatti/.venv/bin/python -m kart_testi.gsr_tepki_testi --adres /dev/cu.usbserial-0001
+#     veri_hatti/.venv/bin/python -m kart_testi.gsr_tepki_testi --adres /dev/cu.usbserial-0001 --ekran
+#     veri_hatti/.venv/bin/python -m kart_testi.gsr_tepki_testi --degerlendir veri_hatti/kayitlar/2026-12-18_12-50-25
 
 import argparse
 import csv
@@ -23,7 +23,8 @@ import sys
 import time
 from pathlib import Path
 
-from .kart_testi import okuyucu_calisiyor_mu, okuyucuyu_baslat, okuyucuyu_durdur
+from . import KAYITLAR
+from .akis import okuyucuyu_baslat, okuyucuyu_durdur
 from .nefes_testi import geri_say_yonerge
 from .olcutler import gsr_tepki_karari, gsr_tepkisi, kendiliginden_tepki_sayisi
 
@@ -101,13 +102,13 @@ def testi_yurut(klasor: Path, surec: subprocess.Popen, ekran) -> None:
 
 
 def main(argv: list[str] | None = None) -> int:
-    komut_satiri = argparse.ArgumentParser(prog="python -m kalite.gsr_tepki_testi",
+    komut_satiri = argparse.ArgumentParser(prog="python -m kart_testi.gsr_tepki_testi",
                                            description="GSR'ın bu kişide tepki verip vermediğini derin nefes testiyle sınar.")
     komut_satiri.add_argument("--adres", help="kartın seri portu (ör. /dev/cu.usbserial-0001)")
     komut_satiri.add_argument("--degerlendir", metavar="KLASOR", help="kayıt almadan, önceki bir GSR tepki testini değerlendir")
     komut_satiri.add_argument("--ekran", action="store_true", help="yönergeyi kişinin önündeki ekranda da göster")
     komut_satiri.add_argument("--kapi", type=int, default=None, help="ekran sunucusunun kapısı (varsayılan: 8770)")
-    komut_satiri.add_argument("--kayit-klasoru", default="kayitlar", help="kaydın yazılacağı klasör (varsayılan: kayitlar)")
+    komut_satiri.add_argument("--kayit-klasoru", default=str(KAYITLAR), help="kaydın yazılacağı klasör (varsayılan: veri_hatti/kayitlar)")
     argumanlar = komut_satiri.parse_args(argv)
 
     if argumanlar.degerlendir:

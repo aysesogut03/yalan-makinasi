@@ -15,7 +15,7 @@ import unittest
 from okuyucu.ayristirma import ProtokolV1Ayristirici
 from okuyucu.donusturme import BirimCevirici, MesajDonusturucu, SiraTakipcisi, ZamanEslestirici
 from okuyucu.hat import VeriHatti
-from sozlesme import CihazBilgisi, HamSatir, Olay, OlayTuru, Olcum
+from sozlesme import CihazBilgisi, HamSatir, Olay, Olcum
 
 
 class ListeKaynagi:

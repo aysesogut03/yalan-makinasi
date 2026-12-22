@@ -1,5 +1,5 @@
 import React, { useId, useEffect, useState } from 'react';
-import { participantService, sessionService, api } from '../services/api';
+import { participantService, sessionService } from '../services/api';
 import { kartTestiService } from '../services/kartTesti';
 
 interface DashboardProps {

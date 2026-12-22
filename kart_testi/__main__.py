@@ -1,13 +1,13 @@
-# KALİTE: Bir kaydın modelin veri seti için uygun olup olmadığını ölçer.
+# KART TESTİ: Gizli kartı bulan testin çekirdeği ve sensörleri test öncesi sınayan araçlar.
 #
-# BU DOSYA (kalite/__main__.py): Kayıt klasörünü okur, ölçütleri hesaplatır, raporu yazar.
+# BU DOSYA (kart_testi/__main__.py): Kayıt klasörünü okur, ölçütleri hesaplatır, raporu yazar.
 #
-# AYRINTI: "python -m kalite" yazınca çalışan dosya budur. Klasör verilmezse kayitlar/
+# AYRINTI: "python -m kart_testi" yazınca çalışan dosya budur. Klasör verilmezse kayitlar/
 #   altındaki en son kayıt alınır. --bas ve --sure ile kaydın yalnızca bir bölümü (örneğin
 #   kişinin kıpırdamadan oturduğu 2–3 dakika) değerlendirilebilir. Kayıt dosyalarının biçimi
 #   README.md, 5. bölümde yazar. Kullanım:
-#     .venv/bin/python -m kalite
-#     .venv/bin/python -m kalite kayitlar/2026-12-16_14-03-10 --bas 60 --sure 180
+#     veri_hatti/.venv/bin/python -m kart_testi
+#     veri_hatti/.venv/bin/python -m kart_testi veri_hatti/kayitlar/2026-12-16_14-03-10 --bas 60 --sure 180
 
 import argparse
 import csv
@@ -16,6 +16,7 @@ import sys
 from collections import Counter
 from pathlib import Path
 
+from . import KAYITLAR
 from .olcutler import akis_olc, akis_sorunlari, genel_karar, gsr_olc, nabiz_olc
 
 KARAR_ADI = {
@@ -48,7 +49,7 @@ def _en_son_kayit(kok: Path) -> Path | None:
 
 def _argumanlari_oku(argv):
     komut_satiri = argparse.ArgumentParser(
-        prog="python -m kalite",
+        prog="python -m kart_testi",
         description="Kaydın nabız ve GSR kalitesini ölçer, veri seti için uygun mu söyler.",
     )
     komut_satiri.add_argument("klasor", nargs="?", help="kayıt klasörü (verilmezse kayitlar/ altındaki en son kayıt)")
@@ -88,7 +89,7 @@ def rapor(klasor: Path, bas_sn: float = 0.0, sure_sn: float | None = None) -> st
         "VERİ AKIŞI",
         f"  ölçüm: {akis.olcum_sayisi}, saniyede {akis.olcum_hizi:.1f} (beklenen 50)",
         f"  boşluk: {akis.bosluk_sayisi} kez, kaydın %{akis.bosluk_orani * 100:.1f}'i",
-        f"  olaylar: " + (", ".join(f"{tur} {n}" for tur, n in sorted(olaylar.items())) or "yok"),
+        "  olaylar: " + (", ".join(f"{tur} {n}" for tur, n in sorted(olaylar.items())) or "yok"),
     ]
     if hata_kodlari:
         satirlar.append("  ESP32 hata bildirimleri: " + ", ".join(f"{k or '?'} ({n})" for k, n in hata_kodlari.items()))
@@ -116,9 +117,9 @@ def rapor(klasor: Path, bas_sn: float = 0.0, sure_sn: float | None = None) -> st
 
 def main(argv: list[str] | None = None) -> int:
     argumanlar = _argumanlari_oku(argv)
-    klasor = Path(argumanlar.klasor) if argumanlar.klasor else _en_son_kayit(Path("kayitlar"))
+    klasor = Path(argumanlar.klasor) if argumanlar.klasor else _en_son_kayit(KAYITLAR)
     if klasor is None or not klasor.is_dir():
-        print("Kayıt klasörü bulunamadı. Örnek: python -m kalite kayitlar/2026-12-16_14-03-10", file=sys.stderr)
+        print("Kayıt klasörü bulunamadı. Örnek: python -m kart_testi veri_hatti/kayitlar/2026-12-16_14-03-10", file=sys.stderr)
         return 1
     print(rapor(klasor, argumanlar.bas, argumanlar.sure))
     return 0

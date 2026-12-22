@@ -18,6 +18,8 @@ import { useHazirlik, veriHattiDurumu } from './services/hazirlik';
 export function App() {
   const [activeTab, setActiveTab] = useState<string>('genel-bakis');
   const [acilacakKartTesti, setAcilacakKartTesti] = useState<string | null>(null);
+  // Oturum Geçmişi'nden açılan soru-cevap oturumu; null ise Oturum Özeti son kayıtları gösterir
+  const [acilacakOturum, setAcilacakOturum] = useState<number | null>(null);
   const [durum, setDurum] = useState<BaglantiDurumu>('kapali');
   const [isAuthenticated, setIsAuthenticated] = useState<boolean>(false);
   // ESP / veri hattı durumu bütün sayfalarda (test ya da ölçüm açık olmasa da)
@@ -57,7 +59,7 @@ export function App() {
   // Oturum açıksa Ana Uygulama Arayüzünü göster
   return (
     <div className="flex min-h-screen bg-[#F8F7F2]">
-      <Sidebar activeTab={activeTab} setActiveTab={(t) => { setAcilacakKartTesti(null); setActiveTab(t); }} durum={durum} />
+      <Sidebar activeTab={activeTab} setActiveTab={(t) => { setAcilacakKartTesti(null); setAcilacakOturum(null); setActiveTab(t); }} durum={durum} />
 
       <div className="flex min-w-0 flex-1 flex-col">
         {/* HeaderBar'a onLogout fonksiyonunu gönderiyoruz */}
@@ -85,9 +87,9 @@ export function App() {
 
           {activeTab === 'goruntu' && <VisionPage />}
 
-          {activeTab === 'oturum-ozeti' && <SessionSummary />}
+          {activeTab === 'oturum-ozeti' && <SessionSummary oturumId={acilacakOturum} onGeri={() => { setAcilacakOturum(null); setActiveTab('oturum-gecmisi'); }} />}
 
-          {activeTab === 'oturum-gecmisi' && <SessionHistory onKartTestiAc={(id) => { setAcilacakKartTesti(id); setActiveTab('kart-testi'); }} />}
+          {activeTab === 'oturum-gecmisi' && <SessionHistory onOturumAc={(id) => { setAcilacakOturum(id); setActiveTab('oturum-ozeti'); }} onKartTestiAc={(id) => { setAcilacakKartTesti(id); setActiveTab('kart-testi'); }} />}
 
           {activeTab === 'ayarlar' && <SettingsPage />}
         </main>

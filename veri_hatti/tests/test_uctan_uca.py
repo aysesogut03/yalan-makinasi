@@ -50,7 +50,7 @@ class ListeAlici:
         pass
 
 
-@unittest.skipUnless(PYSERIAL_VAR, "pyserial kurulu değil (README.md, 7. bölüm)")
+@unittest.skipUnless(PYSERIAL_VAR, "pyserial kurulu değil (README.md, 3. bölüm)")
 class UctanUcaTest(unittest.TestCase):
     def test_sahte_esp32_den_kayit_dosyalarina(self):
         from okuyucu.baglanti.seri_kaynak import SeriKaynak

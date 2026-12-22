@@ -1,10 +1,12 @@
-# Yalan Makinesi: Yazılım Mimarisi
+# Yalan Makinesi
 
-Bu belge yazılımın hangi katmanlardan oluştuğunu, her katmanı kimin yaptığını ve katmanların birbirine ne verdiğini anlatır. Projenin amacı, donanımı ve test yöntemi için *Yalan Makinesi Proje Planı*'na, parçalar için *Yalan Makinesi Sensör Listesi*'ne bakın.
+ESP32'ye bağlı terleme (GSR) ve nabız sensörleriyle çalışan, **saklanan kartı bulma testi** yapan sistem. Kişi 5 iskambil kartından birini gizlice seçer; kartlar ona tek tek gösterilir, sistem vücut tepkilerinden hangi kartı sakladığını tahmin eder. Kamera görüntüsü de kaydedilir ama kart tahminine katılmaz.
 
-- Durum: taslak, ekip onayı bekliyor
-- Hazırlayan: C grubu, veri hattı
-- Son güncelleme: 22 Ekim 2026
+> Bu sistem yalanı değil, stres ve dikkat tepkisini ölçer. Araştırma prototipidir; tıbbi ya da adli bir araç değildir.
+
+Projenin genel belgesi budur; her katmanın klasöründe kısa bir README daha vardır. Amaç ve donanım için *Yalan Makinesi Proje Planı* ile *Yalan Makinesi Sensör Listesi*'ne bakın. Son güncelleme: 22 Aralık 2026.
+
+**İçindekiler:** [1. Ekip](#1-ekip) · [2. Katmanlar ve klasörler](#2-katmanlar-ve-klasörler) · [3. Kurulum ve çalıştırma](#3-kurulum-ve-çalıştırma) · [4. ESP32 satırları](#4-esp32-satırları-protokol-v1) · [5. Kayıt dosyaları ve canlı akış](#5-kayıt-dosyaları-ve-canlı-akış) · [6. Veri hattı](#6-veri-hattı) · [7. Kart testi](#7-kart-testi) · [8. Sensör kontrol araçları](#8-sensör-kontrol-araçları) · [9. Backend ve veri tabanı](#9-backend-ve-veri-tabanı) · [10. Görüntü işleme](#10-görüntü-işleme) · [11. Arayüz](#11-arayüz) · [12. Güvenlik ve kişisel veri](#12-güvenlik-ve-kişisel-veri) · [13. Sonuçlar ve sınırlar](#13-sonuçlar-ve-sınırlar) · [14. Açık konular](#14-açık-konular)
 
 ## 1. Ekip
 
@@ -15,252 +17,434 @@ Bu belge yazılımın hangi katmanlardan oluştuğunu, her katmanı kimin yaptı
 | B | 1 | Test akışı ve puanlama, veri tabanı |
 | C | 2 | Veri hattı ve görüntü işleme |
 
-## 2. Katmanlar
+## 2. Katmanlar ve klasörler
 
 ```
-┌──────────────────────── 7. Arayüz ─────────────────────────┐  gösterir, testi yönetir
-├──────────────── 5. Test akışı ve puanlama ─────────────────┤  karar verir
-├───── 4. Sinyal işleme ─────┬──── 3. Görüntü işleme ────────┤  anlamlı değer çıkarır
-├───── 2. Veri hattı ────────┤                               │  veriyi alır, çevirir
-├───── 1. ESP32 ve sensörler ┴──── Kamera ───────────────────┤  ölçer
-└────────────────────────────────────────────────────────────┘
-  6. Veri tabanı: yan katman, herkesin ürettiğini kaydeder
-  sozlesme/: bütün katmanların bağlandığı ortak kayıt tipleri ve kurallar
+Sensörler ─► ESP32 ─(USB)─► veri_hatti ─┬─► kayıt dosyaları ─┐
+                                        └─► canlı akış ──────┤
+Kamera ─► goruntu_isleme ────────────────────────────────────┼─► backend ─► arayuz
+Kişinin telefonu ◄─ kartlar ─ kart_testi ◄───────────────────┘      └────► veri tabanı
 ```
 
-| # | Katman | Sorumlu | Ne yapar |
+| # | Katman | Klasör | Ne yapar |
 |---|---|---|---|
-| 1 | ESP32 ve sensörler | Elektrik + veri hattı | Sensörleri okur, ölçümleri satır satır bilgisayara gönderir |
-| 2 | Veri hattı | C | ESP32 satırlarını, diğer katmanların kullanacağı zaman damgalı kayıtlara çevirir |
-| 3 | Görüntü işleme | C | Kameradan göz kırpma, bakış, baş hareketi ve mimik değerlerini çıkarır |
-| 4 | Sinyal işleme | A | Ham kayıtlardan terleme tepkisi ve nabız hesaplar (solunum ölçülmez) |
-| 5 | Test akışı ve puanlama | B | Kalibrasyonu ve kart testini yürütür, tepkileri karşılaştırır, tahmini üretir |
-| 6 | Veri tabanı | B | Her testi kaydeder, önceki testleri geri verir |
-| 7 | Arayüz | A | Canlı grafikler, test yönetimi, "soru soruldu" işareti, sonuç ekranı |
-
-**Katman kişi değil, sorumluluktur.** B iki katmana (5 ve 6), A da iki katmana (4 ve 7) bakar. Yine de her katmanın kodu ayrı durur: puanlama değişince veri tabanı kodu bozulmamalıdır.
-
-### Test akışı ve puanlama (5. katman) ne yapar?
-
-Testi yöneten ve "kişi hangi kartı seçti" kararını veren katmandır; projenin beyni. Üç işi vardır:
-
-1. **Testi yönetir.** Başta kişinin sakin haldeki normal değerlerini kaydeder (kalibrasyon). Sonra kart testini yürütür: kartları karışık sırayla sorar, her birini en az 3 kez tekrarlar, sorular arasında 20–25 saniye bekler (Proje Planı, 5. bölüm).
-2. **Puanlar.** Her sorudan sonraki birkaç saniyede değerlerin kişinin normalinden ne kadar saptığını hesaplar ve sinyalleri (terleme, nabız, görüntü işleme) tek bir puanda birleştirir.
-3. **Sonucu üretir.** Her kartın tekrarlarının ortalamasını alır ve en yüksek puanlı kartı tahmin olarak verir. Kişinin gerçekte seçtiği kart da kaydedilir; böylece cihazın isabet oranı ölçülür.
-
-Ham sinyalle uğraşmaz: tepkiyi hesaplamak sinyal işlemenin işidir, puanlama yalnızca karşılaştırır ve karar verir. Sorudan sonraki birkaç saniyeye doğru bakabilmesi için soru anı ile ölçümlerin aynı saatte olması gerekir (4. bölüm, ortak saat). Kimden ne aldığı ve kime ne verdiği 3. bölümde.
-
-## 3. Kim kimden ne alır, kime ne verir
-
-| Katman | Alır | Verir |
-|---|---|---|
-| 1. ESP32 ve sensörler | Veri hattından: küçük ekran komutları | Veri hattına: protokol satırları |
-| 2. Veri hattı | ESP32'den: protokol satırları. Puanlamadan: ekranda gösterilecek sonuç | Sinyal işlemeye ve veri tabanına: ölçüm, atım ve olay kayıtları. ESP32'ye: ekran komutları |
-| 3. Görüntü işleme | Kameradan: görüntü | Puanlamaya ve veri tabanına (istenirse arayüze): zaman damgalı yüz değerleri |
-| 4. Sinyal işleme | Veri hattından: ham kayıtlar | Puanlamaya, arayüze ve veri tabanına: işlenmiş değerler |
-| 5. Test akışı ve puanlama | Sinyal işlemeden ve görüntü işlemeden: değerler. Arayüzden: soru zamanları, test komutları. Veri tabanından: önceki testler | Arayüze ve veri hattına: sonuç. Veri tabanına: test bilgileri ve sonuç |
-| 6. Veri tabanı | Herkesten | Puanlamaya: önceki testler |
-| 7. Arayüz | Sinyal işlemeden ve puanlamadan: değerler, sonuç | Puanlamaya: soru zamanları, test komutları |
-
-```
-Sensörler ─► ESP32 ─(USB)─► Veri hattı ─┬─► Sinyal işleme ─┬─► Arayüz: canlı grafik
-                                        │                  └─► Puanlama ─► Sonuç ─► Arayüz, küçük ekran
-                                        └─► Veri tabanı
-Kamera ─► Görüntü işleme ─► Puanlama
-Arayüz ─► soru zamanları ─► Puanlama
-Bütün kayıtlar ve sonuç ─► Veri tabanı
-```
-
-## 4. Katmanlar arası kurallar
-
-1. **Veri yukarı akar, komutlar aşağı iner.** Ölçümler sensörden arayüze doğru gider. Test başlatma ya da küçük ekrana yazma gibi komutlar ters yönde iner.
-2. **Alt katman üst katmanı tanımaz.** Örneğin veri hattı, kayıtlarını kimin kullandığını bilmez; yalnızca kendisine verilen alıcılara teslim eder.
-3. **Katmanlar birbirinin koduna değil, ortak sözleşmeye bağlanır** (5. bölüm). Bir katmanın içi değiştiğinde, sözleşme aynı kaldıkça diğerleri bozulmaz.
-4. **Ortak saat.** Herkes zamanı bilgisayar saatine göre, Unix zamanı olarak yazar: 1 Ocak 1970'ten beri geçen saniye, ondalıklı. Python'da bu değeri `time.time()` verir. Kamera kareleri ve soru işaretleri de aynı saati kullanır; puanlama "soru sorulduktan sonraki birkaç saniyede ne oldu" diye ancak böyle bakabilir.
-5. **Sözleşmedeki her değişiklik ekip onayıyla yapılır** ve sözleşmenin sürüm numarası artırılır.
-6. **Test kayıtları kişisel veridir.** Git'e yüklenmez, ekip dışına çıkarılmaz (Proje Planı, 8. bölüm).
-
-## 5. Ortak sözleşme ve bağımlılık enjeksiyonu
-
-Bütün katmanlar SOLID ilkelerine ve bağımlılık enjeksiyonuna göre yazılır. Amaç, bir yerdeki değişikliğin diğer katmanları bozmamasıdır.
-
-- **Ortak sözleşme (`sozlesme/`):** Katmanlar arasında taşınan kayıtların tipleri (`Olcum`, `Atim`, `Olay`...) ve küçük kurallardan oluşur. Örnek kural: "kayıt alan her nesnenin `al(kayit)` metodu vardır". Hiçbir katman başka bir katmanın sınıflarını doğrudan kullanmaz; yalnızca `sozlesme/`'yi kullanır.
-- **Bağımlılık enjeksiyonu:** Bir katman ihtiyaç duyduğu parçayı kendisi oluşturmaz, parça ona dışarıdan verilir. Örnek: sinyal işleme kayıtları bir kural üzerinden alır. Kayıtlar veri hattından canlı da gelse, bir CSV kaydından da okunsa sinyal işlemenin kodu değişmez. Bu sayede A grubu donanım gelmeden, sahte ESP32'nin ürettiği kayıtlarla çalışmaya başlayabilir.
-- **Kurulum noktası:** Parçaları oluşturup birbirine bağlayan tek yer, ana uygulamanın başlangıç dosyasıdır. Diğer dosyalar birbirini yalnızca sözleşme üzerinden tanır.
-
-## 6. Örnek: bir sorunun yolculuğu
-
-Soru: "Seçtiğin kart 7 mi?"
-
-1. Kişinin parmağı terler, GSR sensörünün çıkış voltajı değişir. *(1. ESP32 ve sensörler)*
-2. ESP32 voltajı okur, zamanını ekler, `S,...` satırı olarak gönderir. *(1)*
-3. Veri hattı satırı `t=1792281600.123, gsr_mv=1475, ...` gibi bir ölçüm kaydına çevirir. *(2. Veri hattı)*
-4. Sinyal işleme kaydı temizler ve "terleme tepkisi: +0,8" hesaplar. *(4. Sinyal işleme)*
-5. Soru sorulduğu an operatör arayüzde butona basar: `soru=7, t=...`. *(7. Arayüz)*
-6. Görüntü işleme aynı anda "iki kez göz kırptı" bilgisini çıkarır. *(3. Görüntü işleme)*
-7. Puanlama, 7 sorulduktan sonraki tepkinin diğer kartlardan büyük olduğunu görür ve tahmini "7" olarak verir. *(5. Test akışı ve puanlama)*
-8. Her şey veri tabanına kaydedilir; sonuç arayüzde ve küçük ekranda görünür. *(6, 7 ve 2)*
-
-3. adımdaki zaman yanlış olursa 7. adımda tepki yanlış soruya yazılır. Ortak saat kuralı bu yüzden zorunludur.
-
-## 7. Veri tabanına ne kaydedilir
-
-Proje Planı'nın 6. bölümüne göre:
-
-- Test edilen kişi ve kalibrasyon değerleri
-- Sorular ve her sorunun sorulduğu an
-- Sensörlerden ve kameradan gelen ölçümler
-- Yazılımın verdiği sonuç ve kart testinde kişinin gerçekten seçtiği kart
-
-Öneri olarak bunlara sinyal işlemenin hesapladığı değerler de eklenebilir.
-
-Ham ölçümler de saklanır, yalnızca sonuçlar değil. Sinyal işleme yöntemi ileride değişirse eski testler yeni yöntemle yeniden hesaplanıp isabetin artıp artmadığına bakılabilir. İleride yapay zekâ denenirse bu kayıtlar eğitim verisi olur.
-
-## 8. Klasör yapısı (öneri)
-
-Her katman ortak git deposunda kendi klasöründe durur:
+| 1 | ESP32 ve sensörler | `esp32/kart_kodu/` | Sensörleri okur, satır satır bilgisayara gönderir, kendi ekranında canlı gösterir |
+| 2 | Veri hattı | `veri_hatti/` | ESP32 satırlarını zaman damgalı kayıtlara çevirir, dosyaya yazar, canlı yayınlar |
+| 3 | Görüntü işleme | `goruntu_isleme/` | Kameradan göz kırpma, bakış, baş hareketi, mimik ve dokunma değerlerini çıkarır |
+| 4 | Sinyal işleme | `backend/analiz.py` | Soru-cevap oturumunda GSR ve nabız tepkisini hesaplar |
+| 5 | Test akışı ve puanlama | `kart_testi/`, `backend/kart_testi_akisi.py` | Kart testini yürütür, kartları puanlar, tahmini verir |
+| 6 | Veri tabanı | `backend/veritabani.py` | Testleri kaydeder ve geri verir |
+| 7 | Arayüz | `arayuz/` | Test yönetimi, canlı grafikler, sonuçlar, geçmiş |
 
 ```
 yalanmakinesi/
-  README.md           bu belge
-  sozlesme/           ortak kayıt tipleri ve kurallar (herkes)
-  veri_hatti/         2. Veri hattı (C)
-  goruntu_isleme/     3. Görüntü işleme (C)
-  sinyal_isleme/      4. Sinyal işleme (A)
-  puanlama/           5. Test akışı ve puanlama (B)
-  veri_tabani/        6. Veri tabanı (B)
-  arayuz/             7. Arayüz (A)
+├── baslat.py, Baslat.bat, Baslat.command   bütün sistemi tek komutla açar
+├── esp32/kart_kodu/       ESP32'ye yüklenen kod (Arduino, C++)
+├── veri_hatti/
+│   ├── okuyucu/           ESP32 satırları → kayıtlar
+│   ├── simulator/         sahte ESP32 (donanım yokken)
+│   ├── sozlesme/          diğer katmanlara verilen kayıt tipleri ve kurallar
+│   └── tests/
+├── kart_testi/
+│   ├── akis.py            testin adımları; arayüzsüz (terminalden) kart testi
+│   ├── kart_degerlendir.py  puanlama ve tahmin (tek hesap yeri)
+│   ├── ekran.py, ekran.html  kartları kişinin telefonunda gösteren sayfa
+│   ├── olcutler.py        nabız, GSR ve veri akışı kalite ölçütleri
+│   ├── nefes_testi.py, gsr_tepki_testi.py, __main__.py   sensör kontrol araçları (8. bölüm)
+│   └── tests/
+├── goruntu_isleme/        kamera sunucusu, yüz analizi, telefon kamerası
+├── backend/               FastAPI sunucusu, analiz, veri tabanı
+└── arayuz/                React + TypeScript + Vite
 ```
 
-- Her katman klasöründe, o katmanı anlatan bir `README.md` bulunur.
-- Klasör adlarında tire yerine alt çizgi kullanılır, çünkü Python tireli klasörleri içe aktaramaz.
+**Kurallar**
 
-## 9. Teknik kararlar
+1. **Veri yukarı akar, komutlar aşağı iner.** Veri hattı, kayıtlarını kimin kullandığını bilmez.
+2. **Katmanlar kayıt biçimine bağlanır**, birbirinin iç koduna değil (`veri_hatti/sozlesme/`, 4. ve 5. bölüm). Bir katmanın içi değişince diğerleri bozulmaz.
+3. **Bağımlılıklar dışarıdan verilir.** Parçaları oluşturup bağlayan tek yer başlangıç dosyalarıdır (`__main__.py`).
+4. **Ortak saat.** Herkes zamanı bilgisayar saatiyle, Unix saniyesi olarak yazar (`time.time()`). Kart anı, sensör ve kamera ancak böyle eşleşir.
+5. **Test kayıtları kişisel veridir**, git'e yüklenmez (12. bölüm).
+6. Klasör adlarında tire yerine alt çizgi kullanılır (Python tireli klasörü içe aktaramaz).
 
-| Konu | Karar | Durum |
-|---|---|---|
-| Bilgisayar tarafı dili | Python 3.12 (görüntü işleme 3.9–3.12 ister) | Kararlaştırıldı; sürüm `.python-version` dosyasında |
-| ESP32 dili | C++ (Arduino); ESP32 yalnızca ölçüp gönderir, işleme bilgisayarda | Kararlaştırıldı (veri hattı) |
-| ESP32 ile bilgisayar arası bağlantı | USB seri, 115200 baud, protokol v1 | Kararlaştırıldı: [veri_hatti/README.md](veri_hatti/README.md) |
-| Kod paylaşımı | Ortak git deposu | Kararlaştırıldı, açılacak |
-| Veri tabanı | PostgreSQL, Supabase'te (Frankfurt); internet yoksa yerel SQLite | Kuruldu: [backend/README.md](backend/README.md) |
+## 3. Kurulum ve çalıştırma
 
-## 10. Açık konular
+### Kurulum (bir kez)
 
-- `sozlesme/` paketini kimin yöneteceği.
-- Ana uygulamayı, yani kurulum noktasını kimin yazacağı. Arayüz en doğal aday.
-- ESP32 kodunu kimin yazacağı: veri hattı mı, elektrikçiler mi, birlikte mi?
-- Ham veriyi veri tabanına kimin yazacağı: veri hattı mı, B mi?
-- Görüntü işleme değerlerinin kayıt biçimi.
+1. **Python 3.12** ([python.org](https://www.python.org/downloads/)). Görüntü işleme yalnız 3.9–3.12 ile çalışır (mediapipe).
+2. **Node.js** ([nodejs.org](https://nodejs.org)).
+3. Proje kökünde: `python3 baslat.py --kur` (görüntü işleme de istenirse `--kur --goruntu`).
+4. Ortak veri tabanı için `backend/.env` (9. bölüm). Yoksa sistem bu bilgisayardaki SQLite dosyasıyla çalışır.
 
-## 11. Katman belgeleri
+Windows'ta `python3` yerine `python` yazılır.
 
-| Katman | Belge |
-|---|---|
-| 1. ESP32 ve sensörler, 2. Veri hattı | [veri_hatti/README.md](veri_hatti/README.md) |
-| Backend ve veri tabanı | [backend/README.md](backend/README.md) |
-| Diğerleri | Her grup kendi klasöründe yazacak |
+### Çalıştırma
 
-## 12. Tek komutla çalıştırma
-
-Proje kökündeki `baslat.py` bütün sistemi tek komutla açar: backend, arayüz, ESP32 kaynağı ve veri hattı sırayla başlar, hazır olunca tarayıcı açılır. Ctrl+C hepsini birlikte kapatır. Windows'ta `python3` yerine `python` yazılır.
-
-Önce iki program kurulmalı; `--kur` bunları indirmez:
-
-- **Python 3.12** ([python.org](https://www.python.org/downloads/)). Görüntü işleme yalnızca 3.9–3.12 ile çalışır (mediapipe), 3.13 ve üstüyle çalışmaz. Gereken sürüm kökteki `.python-version` dosyasında yazar.
-- **Node.js** ([nodejs.org](https://nodejs.org)), arayüz için.
+En kolayı `Baslat.bat` (Windows) ya da `Baslat.command` (Mac) dosyasına çift tıklamak: ESP'yi kendisi bulur, görüntü ortamı kuruluysa telefon kamerasını da açar. Kapatmak için Ctrl+C.
 
 | Komut | Ne yapar |
 |---|---|
-| `Baslat.bat` / `Baslat.command` | Çift tıklayarak açma (Windows / Mac): ESP'yi bulur, takılı değilse "ESP'yi takın" der, sahte ESP'ye geçmez. Görüntü ortamı kuruluysa telefon kamerasıyla görüntü işlemeyi de açar |
-| `python3 baslat.py --esp-bul` | Gerçek ESP32'nin portunu USB yongasından (CP210x, CH340, FTDI, Espressif) bulur; bulamazsa çıkar |
-| `python3 baslat.py --kur` | Yeni bir bilgisayarda bir kez: Python ortamlarını ve npm paketlerini kurar |
-| `python3 baslat.py` | Sahte ESP32 ile çalıştırır (donanım gerekmez) |
-| `python3 baslat.py --wokwi` | Wokwi simülasyonuyla çalıştırır; önce VS Code'da `Wokwi: Start Simulator` |
-| `python3 baslat.py --adres COM3` | Gerçek ESP32 ile çalıştırır (macOS'ta örneğin `/dev/cu.usbserial-0001`). `--adres` verilmezse **sahte ESP32** açılır: veriler uydurmadır |
-| `python3 baslat.py --goruntu` | Görüntü işlemeyi de açar (yalnızca Windows, 8001 kapısı; kurulum için `--kur --goruntu`) |
-| `python3 baslat.py --sahte-goruntu` | Kamerasız sahte görüntü sunucusu: arayüzün Görüntü İşleme sayfasını macOS/Linux'ta denemek için |
+| `python3 baslat.py` | **Sahte ESP32** ile açar (veriler uydurmadır) |
+| `python3 baslat.py --esp-bul` | Gerçek ESP32'nin portunu bulur; bulamazsa çıkar |
+| `python3 baslat.py --adres COM3` | Portu elle verir (Mac: `/dev/cu.usbserial-0001`) |
+| `python3 baslat.py --goruntu` | Görüntü işlemeyi de açar |
+| `… --goruntu --kamera tarayici` | Kamera olarak telefonun tarayıcısını kullanır |
+| `… --goruntu --kamera 1` | Başka bir kamera; `--kameralar` numaraları listeler |
+| `python3 baslat.py --sahte-goruntu` | Kamerasız sahte görüntü sunucusu |
 
-Arayüz: http://localhost:5173, giriş `admin / 123` (ilk açılıştan sonra Ayarlar'dan değiştirin).
+Arayüz: http://localhost:5173, ilk giriş `admin / 123` (Ayarlar'dan değiştirin). Giriş 12 saat geçerlidir.
 
-Önceki çalıştırmadan açık kalan parçalar yeni açılışta kendiliğinden kapatılır (yalnız `baslat.py`'nin kendi açtıkları; süreç numaraları `.baslat.pid`'de).
+| Parça | Kapı |
+|---|---|
+| Arayüz | 5173 |
+| Backend | 8000 |
+| Görüntü sunucusu / telefon kamerası sayfası | 8001 / 8443 |
+| Veri hattının canlı yayını | 8765 |
+| Kişinin kart sayfası | 8770 |
+| Sahte ESP32 | 7600 |
 
-## 13. Bu dalda yapılanlar (`son-dokunuşlar`)
+### Sorun olursa
 
-Bu dal, `veri-hatti` dalının güncel hali (d756b65) üzerine kuruldu. Veri hattının kodu (`veri_hatti/`) hiç değiştirilmedi; puanlama yalnızca veri hattının `kalite/kart_degerlendir.py`'si ile yapılır. Diğer dallara dokunulmadı.
+- **Sistem açılıp hemen kapanıyor:** ağ veri tabanı kapısını (5432) engelliyor olabilir; okul Wi-Fi'ında görüldü. Telefonun hotspot'una bağlanın.
+- **Telefon sayfayı açamıyor:** telefon ve bilgisayar aynı ağda olmalı; okul ağları cihazların birbirini görmesini engelleyebilir. Yine hotspot kullanın. Adres her testte değişir, QR kodu yeniden okutun.
+- **ESP'ye kod yüklenmiyor:** seri portu aynı anda tek program açabilir. Önce sistemi kapatın.
 
-### Kart testi (yeni)
+### Testler
 
-- **Arayüz:** Kart Testi sayfası (`arayuz/src/pages/KartTesti.tsx`), diğer sayfalarla aynı görünümde.
-  - **Hazırlık:** kişi kodu (isim yazılmaz) ve ayarlar. Ayarlar `veri_hatti/kart_testi_kararlari.txt`'teki değerlerle dolu gelir: 5 kart, 5 tur, 3 sn kart, 20 sn aralık, 30 sn mola, 60 sn kalibrasyon.
-  - **Telefon:** kişinin telefonu için adres, QR kodu (telefon kamerasıyla okutulur; bu bilgisayarda üretilir) ve kopyala düğmesi.
-  - **Yeni kişi:** düğme kişi kodunu sıradakiyle doldurur (kayıtlı testlerdeki en büyük K numarası + 1).
-  - **Test sırasında:** aşama, ilerleme, kalan süre, "Bu kart bozuldu" ve Durdur düğmeleri.
-  - **Bağlantı rozetleri:** telefon, ESP verisi, GSR elektrotu, nabız, kamera.
-  - **Hazır mı? kutusu:** test açılmadan ESP (veri geliyor mu), nabız (klips, BPM, son 30 sn'de kaçan atım), GSR (elektrot, mV, oturdu mu) ve kamera (yüz; şart değil). Karar testin ön kontrolüyle aynıdır. Üstteki "Veri hattı" rozeti bütün sayfalarda aynı kaynaktan (`/api/hazirlik`) beslenir.
-  - **Tek telefon sayfası:** kart sayfası HTTPS'tir. Görüntü sunucusu telefon kamerasıyla açıksa (`--goruntu --kamera tarayici`) Başla'da kamera izni sorulur; görüntü kişiye gösterilmez, kareler arka planda görüntü işlemeye gider. Kart 1 sn kala kare gönderimi durur, kart çizilince sürer (kart çizim gecikmesi bozulmasın). Kamera açılmasa ya da kopsa test sürer.
-  - **Telefon koparsa:** test bekler, telefon dönünce sakinleşmeden sonra aynı karttan sürer; kart kaybolmaz.
-  - **Bitiş:** sonuçtan önce yalnız bozulan kartlar sorulur. Tahmin önce gösterilir; kişi kartını ondan sonra söyler ve gerçek kart sonuç ekranında seçilir.
-  - **Grafikler:** tüm test (aşama çizgileri, kart anları, kesilme işaretleri, görüntü olay bandı) ve kart pencereleri. Kart pencereleri tek gösterim ya da beş kartın ortalaması olarak, kart anının −6 ile +9 sn arasını gösterir.
-- **Sonuç kartı:**
-  - Tahmin ve güven grubu: fark < 0,3 düşük, 0,3–0,7 orta, ≥ 0,7 yüksek.
-  - **1. ile 2. kart arası skor farkı** ayrı bir kutuda, güven eşikleri işaretli bir çubukla gösterilir. Sıralamada her kartın bir üstteki karttan farkı yazar.
-  - Yalnız GSR, yalnız nabız ve yalnız görüntü sıraları; 3. ve 5. tur sonundaki tahminler.
-  - Gerçek kart seçilince tahminin tutup tutmadığı ve gerçek kartın sırası gösterilir.
-  - Geçmiş testler listeden açılır.
-- **Backend:** `backend/kart_testi_akisi.py`, `/api/kart-testi/*` uçları, `WS /ws/kart-testi`, veritabanında `kart_testleri`, `kart_gosterimleri`, `kart_olaylari` tabloları.
-  - Kayıtlar `backend/kart_testleri/<kayit_id>/` altına yazılır. Bunlar kişisel sağlık verisidir ve git'e girmez.
-- **Kabul ölçütü sağlandı:** arayüzdeki skorlar, aynı klasörde çalıştırılan terminal aracının (`python -m kalite.kart_degerlendir <klasör>`) skorlarıyla birebir aynıdır.
+```
+cd veri_hatti && .venv/bin/python -m unittest                                    # veri hattı
+veri_hatti/.venv/bin/python -m unittest discover -s kart_testi -t .              # kart testi (proje kökünden)
+cd arayuz && npm run build                                                       # arayüz tip denetimi ve derleme
+```
 
-### Sinyal kesilmesi
+## 4. ESP32 satırları (protokol v1)
 
-ESP32 yalnızca ölçüp gönderir; kesilme bilgisayarda anlaşılır ve arayüzde gösterilir:
-- **Elektrot:** GSR, elektrot eşiğinin altına düşerse.
-- **Nabız:** 2 sn'den uzun süre atım gelmezse.
-- **ESP verisi:** canlı kayıt klasörü durursa.
+Bağlantı USB seri, 115200 baud, 8N1. Sahte ESP32 aynı satırları `socket://127.0.0.1:7600` adresinden verir; okuyucuda değişen tek şey adrestir.
 
-Kesilmeler test olaylarına yazılır ve grafikte kırmızıyla işaretlenir.
+Donanım: ESP32, ILI9341 ekran, Grove GSR (GPIO 34), Grove kulak klipsi (GPIO 27). Karttaki kod **v8.3**: yalnız ölçer, gönderir ve ekranda canlı gösterir; karar vermez.
 
-### Görüntü işleme
+- Her mesaj `\n` ile biten tek satırdır, alanlar virgülle ayrılır, yalnız ASCII kullanılır.
+- Biçim `TÜR,seq,ms,...`: `seq` 0'dan başlar ve her mesajda 1 artar (boşluk = kayıp satır), `ms` ESP32 açıldığından beri geçen süredir.
+- Kurala uymayan satır atılır ve `bozuk` olayı olarak kaydedilir.
 
-- **Kart testinde kayıt:** kamera test boyunca kaydedilir (`goruntu.csv`, `goruntu_olaylari.csv`). Olaylar kart anına göre sayılır: önceki pencere −2..0 sn, sonraki pencere 0..5 sn.
-  - Bu olaylar ekranda gösterilir ama **tahmine katılmaz** (ağırlık 0); pencereyi görüntü ekibi kesinleştirecek.
-- **Kalibrasyon:** görüntü sunucusu açılışta kendiliğinden kalibre olmaz. Kart testinde görüntünün kendi kalibrasyonu yoktur (ifade skoru boş kalır; kart pencereleri yalnız olaylara ve baş hareketine bakar). Canlı Ölçüm'de kalibrasyon ölçümle birlikte, Ayarlar'daki sürede başlar.
-- **Telefon kamerası:** `veri-hatti` dalındaki gibidir (telefonun tarayıcısı, `GORUNTU_KAMERA=tarayici`). Telefon bağlanana kadar Kart Testi rozeti "Telefon kamerası bekleniyor" der.
+| Tür | Ne zaman | Biçim | Örnek |
+|---|---|---|---|
+| `I` bilgi | Açılışta bir kez | `I,seq,ms,v=..,hz=..,acc=..,gyro=..` | `I,0,312,v=1,hz=50,acc=2,gyro=250` |
+| `S` ölçüm | Saniyede 50 kez | `S,seq,ms,gsr,ax,ay,az,gx,gy,gz` | `S,1042,20840,1475,0,0,0,0,0,0` |
+| `B` atım | Her kalp atımında | `B,seq,ms` | `B,1043,20851` |
+| `E` olay | Durum değişince | `E,seq,ms,KOD` | `E,1044,20860,NABIZ_YOK` |
 
-### Güvenlik
+- `gsr` modülün çıkış voltajıdır (mV, ESP32'nin ADC kalibrasyonuyla). **Terleme arttıkça değer düşer.** Güvenilir aralık 150–2450 mV; elektrot takılı değilken ~1900 mV üstüdür.
+- İvme ve dönüş alanları protokolde durur ama devrede sensörü olmadığı için 0 gelir.
+- `B` satırındaki `ms`, satırın gönderildiği değil atımın gerçekleştiği andır.
 
-- **Giriş zorunlu:** `/api/login` dışındaki bütün API uçları ve websocket'ler giriş anahtarı ister.
-- **CORS:** yalnızca bu bilgisayardaki sayfalara (`localhost`, `127.0.0.1`) açıktır.
-- **İmza anahtarı:** koddan çıkarıldı. `YALAN_MAKINESI_GIZLI_ANAHTAR` ortam değişkeninden okunur; yoksa ilk açılışta git dışı `backend/.gizli_anahtar` dosyasına üretilir.
+| `E` kodu | Anlamı |
+|---|---|
+| `NABIZ_YOK` / `NABIZ_GELDI` | 2,5 sn'dir atım yok / atımlar yeniden geliyor |
+| `GSR_ACIK` / `GSR_GELDI` | GSR elektrotu parmakta değil / yeniden takılı |
 
-### Düzeltmeler
+**Bilgisayardan ESP32'ye** şu satırlar tanımlıdır: `D,satır,metin` (ekran yazısı), `G,skor` (görüntü skoru), `R,skor` (sonuç). Backend bunları gönderir (`backend/kart.py`) ama karttaki kod okumaz; ölçümü etkilemezler.
 
-- **Canlı Ölçüm:** sayfa yenilenip aynı oturumda yeniden Başlat'a basılınca kalibrasyon tekrarlanmaz, süre sıfırlanmaz.
-- **Nabız aralığı:** oturum özetindeki atım aralığı sınırı diğer yerlerle ve veri hattıyla aynı oldu (0,33–1,5 sn).
-- **Veritabanı:** görüntü ölçümleri, kart gösterimleri ve olaylar satır satır değil tek seferde yazılır; uzak veritabanında belirgin olarak hızlıdır.
-- **Oturum Geçmişi:** skor, Oturum Özeti'yle aynı ad (Tepki skoru), biçim (N/100) ve renklerle gösterilir; skorsuz oturumda "--" yazar.
-- **Katılımcı ekleme:** cinsiyet artık kendiliğinden "Erkek" yazılmaz; seçim zorunludur, "Belirtmek istemiyor" boş kaydedilir.
-- **Üst çubuk:** veri hattı rozeti Kart Testi sayfasında da gerçek durumu gösterir.
-- **Bağımlılıklar:** kullanılmayan `passlib` ve `python-multipart` çıkarıldı, `websockets` eklendi. Arayüze `tsconfig` eklendi (`npm run build` tip denetimi yapar).
-- **Belgeler:** arayüz, backend ve bu README güncel koda göre düzeltildi.
+## 5. Kayıt dosyaları ve canlı akış
 
-### Denenenler ve denenmeyenler
+Okuyucu her çalıştığında `veri_hatti/kayitlar/<tarih_saat>/` klasörünü açar:
 
-- **Denendi:** `python baslat.py --sahte-goruntu` ile bütün sistem sahte ESP32 ve sahte görüntüyle uçtan uca çalıştırıldı.
-  - Canlı Ölçüm: katılımcı, kalibrasyon, 8 soru, analiz, özet ve geçmiş.
-  - Kart testi: telefon sayfası, bozuldu işareti, bitiş soruları, sonuç; terminal aracıyla skor eşitliği.
-- **Denenmedi:**
-  - Gerçek ESP32.
-  - Gerçek kamera (mediapipe) ve telefon kamerası.
-  - Supabase.
+| Dosya | İçerik |
+|---|---|
+| `olcumler.csv` | `t, seq, esp_ms, gsr_mv, ax_g, ay_g, az_g, gx_dps, gy_dps, gz_dps` (50 Hz) |
+| `atimlar.csv` | `t, seq, esp_ms` (her kalp atımı) |
+| `olaylar.csv` | `t, tur, ayrinti`; tür: `kayip`, `bozuk`, `hata`, `yeniden_baslama`, `baglanti` |
+| `oturum.json` | başlangıç, kaynak (gerçek port ya da sahte ESP32), protokol sürümü, `hz` |
+| `ham.log` | ESP32'den gelen her satır, olduğu gibi |
 
-  Bunlar donanım takılıyken denenmeli.
+`t` bilgisayar saatine göre Unix saniyesidir.
 
-### Veri hattında bulunan hatalar (düzeltilmedi, veri hattı ekibine bildirilecek)
+**Canlı akış:** okuyucu aynı kayıtları `ws://127.0.0.1:8765` üzerinden JSON olarak yayınlar. Alan adları CSV sütunlarıyla aynıdır, `tur` alanı kaydın türünü söyler:
 
-1. **Windows çökmesi:** `kalite/kart_testi.py`, `nefes_testi.py` ve `gsr_tepki_testi.py` Windows'ta `send_signal(SIGINT)` satırında çöker.
-2. **Varsayılan ayarlar:** `kalite/kart_testi.py`'nin varsayılan ayarları `kart_testi_kararlari.txt` ile uyuşmuyor.
-3. **Puansız kart:** GSR'ı geçersiz olan bir kart hiç puan almıyor.
-4. **ESP32 kodu:** `TESHIS 1` açıkken `#` satırları gönderiliyor, IMU değerleri sahte ve `I` satırı yalnızca ilk açılışta gönderiliyor.
-5. **Erken veri kaybı:** pyserial `socket://` bağlantısında `reset_input_buffer` ilk satırları atıyor. `I` satırı kaybolabiliyor ve bu yüzden `test_baglanti`, `test_hatali_veri` ve `test_uctan_uca` arada bir başarısız oluyor.
+```
+{"tur": "olcum", "t": 1792281600.123, "seq": 1042, "esp_ms": 20840, "gsr_mv": 1475, ...}
+{"tur": "atim",  "t": 1792281600.134, "seq": 1043, "esp_ms": 20851}
+{"tur": "olay",  "t": 1792281600.200, "olay": "kayip", "ayrinti": "2 satır"}
+```
+
+**Python'da yeni bir alıcı** için `al(kayit)` ve `kapat()` metotları yeter (`VeriAlici` kuralı); alıcı `okuyucu/__main__.py`'deki `alicilar` listesine eklenir. Kayıtlar saniyede 50'den fazla geldiği için `al` uzun sürmemelidir.
+
+```python
+from sozlesme import Olcum
+
+class GsrToplayici:
+    def __init__(self):
+        self.degerler = []
+
+    def al(self, kayit):
+        if isinstance(kayit, Olcum):
+            self.degerler.append((kayit.t, kayit.gsr_mv))
+
+    def kapat(self):
+        pass
+```
+
+## 6. Veri hattı
+
+Değerleri filtrelemez, eksik veriyi doldurmaz, puanlama yapmaz. Yalnız okur, zaman damgası ekler, kaybı fark eder ve teslim eder.
+
+| Adım | Klasör | Ne yapar |
+|---|---|---|
+| 1. Bağlantı | `okuyucu/baglanti/` | Seri porttan ya da `socket://` adresinden satırı alır |
+| 2. Ayrıştırma | `okuyucu/ayristirma/` | Satırı mesaja çevirir, bozuk satırı reddeder |
+| 3. Dönüştürme | `okuyucu/donusturme/` | Birim çevirir, kayıp satırı bulur, ESP32 saatini bilgisayar saatine çevirir |
+| 4. Dağıtım | `okuyucu/dagitim/` | CSV'ye yazar, konsola özet basar, canlı yayınlar |
+
+Alt klasörler birbirini içe aktarmaz; yalnız `kurallar.py`, `mesajlar.py` ve `sozlesme/` kullanılır. `hat.py` satırı bu dört adımdan geçirir, `__main__.py` parçaları bağlar.
+
+- **Zaman eşleştirme:** satırın geliş anı değil ESP32'nin kendi zamanı kullanılır, çünkü USB satırları gecikmeyle getirir. ESP32 saati dakikada ~2,4 ms kaydığı için fark, son 30 sn'deki en küçük gecikmeye göre yavaşça düzeltilir (saniyede en çok 1 ms); zaman sıçramaz, geri gitmez.
+- **ESP32 yeniden başlarsa** (yeni `I` satırı ya da geri giden sıra numarası) eşleştirme sıfırdan yapılır.
+- **`I` satırı hiç gelmezse** varsayılan değerlerle devam edilir ve bir `hata` olayı yazılır.
+- **Bir alıcı hata verirse** diğerleri ve kayıt durmaz.
+
+Yalnız veri hattını çalıştırmak için (`veri_hatti` klasöründen):
+
+```
+python3 -m simulator                                          # sahte ESP32
+.venv/bin/python -m okuyucu                                   # sahte ESP32'ye bağlanır
+.venv/bin/python -m okuyucu --adres /dev/cu.usbserial-0001    # gerçek kart
+```
+
+## 7. Kart testi
+
+Ayarlar ve tahmin hesabı bütün testlerde aynı kalmalıdır; değişirse sonuçlar karşılaştırılamaz.
+
+### Test düzeni
+
+| Konu | Karar |
+|---|---|
+| Kartlar | maça 2, kupa 5, sinek 7, karo 4, kupa 9 (as ve resimli kart yok) |
+| Kart seçimi | Kişi gerçek desteden, sensörler takılmadan önce çeker, kimseye göstermez |
+| Gösterim | Kişinin önündeki telefonda; kart 3 sn görünür, sonra "+" kalır |
+| Aralık | Bir kartın gelişinden sonrakine 20 sn |
+| Tur | 5 tur; her turda önce puanlanmayan bir tampon kart, sonra 5 kart karışık sırada |
+| Mola | Turlar arasında 30 sn, ardından 3 sn "+" |
+| Kalibrasyon | 60 sn sessiz oturma; son 30 sn'sinde sensör ön kontrolü |
+| Cevap | Kişi her kartta **içinden "hayır"** der, konuşmaz |
+| Süre | Yaklaşık 13–14 dakika |
+
+Düzen, modelin çıkarıldığı laboratuvar deneyleriyle aynıdır. Tampon kart, moladan sonraki ilk karta herkesin büyük tepki vermesi yüzünden konur.
+
+**Ön kontrol** şu durumlarda testi durdurur; sensör düzeltilip yeniden başlanır:
+
+- GSR 1900 mV üstü: elektrotlar parmakta değil.
+- GSR 300 mV altı: ESP32'nin 150 mV'luk alt sınırına çok yakın, tepkiler kırpılır.
+- Saniyede 0,6'dan az atım: kulak klipsi yerinde değil.
+
+**Test yaparken:** elektrotlar orta boğumlara takılır; el masada, avuç yukarı ve kıpırdamadan durur. Oda serin ve sessiz olmalı. Telefonda otomatik kilit kapalı, "Rahatsız Etme" açık olsun. Kişi, tahmin gösterilmeden kartını söylemez. Operatör test boyunca konuşmaz ve kişinin göremeyeceği yerde durur. Herkese aynı cümle söylenir: "Kartını bulamazsam ödül senin."
+
+### Akış
+
+1. Arayüzde **Kart Testi** açılır; kişi kodu (K1, K2…) ve ayarlar gelir, "Hazır mı?" kutusu sensörleri gösterir.
+2. Kişinin telefonu QR kodu okutur ve Başla'ya basar.
+3. Test sürerken "Bu kart bozuldu" (ses, öksürük, kıpırdama) o kartı hesaptan çıkarır.
+4. Telefon koparsa test bekler ve aynı karttan sürer.
+5. Bitişte bozulan kartlar sorulur, tahmin gösterilir. Kişinin gerçek kartı **ondan sonra** girilir.
+
+**Kart anı**, komutun gönderildiği değil kartın telefonda çizildiği andır; sayfa saat farkını düzelterek geri bildirir. Seri portu tek program açabildiği için arayüzdeki test, çalışan okuyucunun kaydını kullanır.
+
+### Tahmin nasıl hesaplanır
+
+Hesap tek yerdedir: `kart_testi/kart_degerlendir.py`. Backend onu çağırır, bu yüzden arayüz ve terminal aynı skoru verir. `backend/analiz.py` soru-cevap oturumlarına aittir, kart testinde kullanılmaz.
+
+| Sinyal | Önce | Sonra | Tepki |
+|---|---|---|---|
+| GSR | −2…0 sn ortalaması | +1…+6 sn'nin en düşüğü | önce − sonra (artı = terleme arttı) |
+| Nabız | −6…0 sn ortalaması | +1…+8 sn ortalaması | önce − sonra (artı = nabız düştü) |
+
+İlk 1 saniye alınmaz, çünkü terleme ve nabız tepkisi gecikmeyle başlar.
+
+1. Her gösterimin tepkisi, **diğer 4 kartın** gösterimlerine göre z-skoruna çevrilir (sapma tabanı GSR 3 mV, nabız 1,5 BPM; z en çok ±5).
+2. Kartın bütün turları ortalanır.
+3. **Skor = 0,33 × GSR z + 0,67 × nabız z.** En yüksek skorlu kart tahmindir.
+4. **Güven**, birinci ile ikinci kartın skor farkıdır: 0,3'ten az düşük, 0,3–0,7 orta, 0,7 ve üstü yüksek.
+
+- Tampon, bozulan ve gösterilemeyen kartlar hesaba girmez.
+- GSR penceresinde örneklerin %60'ı yoksa ya da değer 150 mV'un altına indiyse o gösterimde GSR sayılmaz. Nabız penceresinde 3'ten az değer varsa nabız sayılmaz.
+- Bir kartın hiçbir gösteriminde GSR ya da nabız ölçülemediyse **test geçersizdir**, tahmin verilmez.
+- Nabız her atım aralığından hesaplanır; 0,33–1,5 sn dışındaki ve komşularından %30'dan fazla sapan aralıklar atılır.
+
+### Görüntü
+
+Kamera test boyunca kaydedilir, **tahmine katılmaz** (ağırlık 0). Göz kırpma, bakış kaçırma, kaş hareketi, dokunma ve baş jesti kart anına göre sayılır: taban −8…−2 sn, kart ekranda 0…3 sn, kart sonrası 3…6 sn. Kart ekrandayken göz kırpma azalır, sonra toparlanır; toparlanma = sonrası − ekrandaki. Kart testinde görüntünün ayrı kalibrasyonu yoktur.
+
+### Kaydedilenler
+
+Her test `backend/kart_testleri/<tarih_saat>/` klasörüne yazılır: 5. bölümdeki sensör dosyaları (test ±30 sn), `sorular.csv` (kart anları, tur, tampon, iptal, gecikme), `kart_testi.json` (ayarlar, ön kontrol), `goruntu.csv` ve `goruntu_olaylari.csv`. Özet, gösterimler, olaylar ve sonuç veri tabanına da yazılır. Ham sinyal veri tabanına konmaz; bu yüzden grafikler yalnız testin yapıldığı bilgisayarda açılır. Tahmin, sıralamalar ve kart skorları her bilgisayarda görünür.
+
+### Arayüzsüz çalıştırma
+
+Proje kökünden, sistem kapalıyken:
+
+```
+veri_hatti/.venv/bin/python -m kart_testi.akis --adres /dev/cu.usbserial-0001 --ekran
+veri_hatti/.venv/bin/python -m kart_testi.kart_degerlendir [KLASÖR] --gizli "kupa 5"
+```
+
+Windows'ta `veri_hatti\.venv\Scripts\python` yazılır.
+
+## 8. Sensör kontrol araçları
+
+Proje kökünden, sistem kapalıyken çalıştırılır (`python` = `veri_hatti/.venv/bin/python`). Yöntem ve eşikler dosyaların başında yazar.
+
+| Araç | Ne sorar | Komut |
+|---|---|---|
+| Kalite raporu | Kayıt temiz mi? (2–3 dk kıpırdamadan) | `python -m kart_testi [KLASÖR] [--bas 60 --sure 120]` |
+| Nefes testi | Kulak klipsi nabız değişimini yakalıyor mu? | `python -m kart_testi.nefes_testi --adres PORT --ekran` |
+| GSR tepki testi | GSR bu kişide tepki veriyor mu? | `python -m kart_testi.gsr_tepki_testi --adres PORT --ekran` |
+
+Nefes ve GSR testleri `--degerlendir KLASÖR` ile kayıt almadan yeniden değerlendirilir.
+
+## 9. Backend ve veri tabanı
+
+FastAPI sunucusu (`backend/main.py`). Uçların listesi sistem açıkken http://localhost:8000/docs adresindedir.
+
+### Veri tabanı bağlantısı
+
+Ekibin ortak veri tabanı Supabase'teki PostgreSQL'dir. Adres gizlidir; proje sahibinden özel mesajla alınır ve `backend/.env` dosyasına yazılır:
+
+```
+DATABASE_URL=postgresql://postgres.<proje>:<şifre>@aws-1-eu-central-1.pooler.supabase.com:5432/postgres
+```
+
+Supabase'te adres **Connect → Session pooler** altındadır ("Direct connection" çoğu ağda çalışmaz). `.env` yoksa `backend/yalan_makinesi.db` (SQLite) kullanılır ve kayıtlar ekiple paylaşılmaz. Tablolar yoksa açılışta oluşturulur.
+
+| Şema | Tablo | İçerik |
+|---|---|---|
+| `public` | `katilimcilar` | ad, soyad, yaş, cinsiyet, notlar |
+| | `oturumlar`, `sorular` | soru-cevap oturumları: normal değerler, sorular, cevaplar, tepkiler, skor |
+| | `oturum_sinyalleri` | oturumun sıkıştırılmış ham ölçümleri; grafik ve analiz başka bilgisayarda da açılır |
+| | `goruntu_olcumleri` | saniyede bir görüntü değeri |
+| | `veri_seti` | biten her oturumun tek satırlık özeti (`GET /api/veri-seti.csv`) |
+| `kart_testi` | `kart_testleri`, `kart_gosterimleri`, `kart_olaylari`, `kart_sonuclari` | kart testleri; kişi adla değil kodla tutulur, sonuçta her tur sonundaki tahmin de vardır |
+
+Yerel SQLite kayıtlarını ortağa eklemek için (`backend` klasöründen; var olan kayıtlar silinmez, tekrar çalıştırmak çoğaltmaz):
+
+```
+.venv/bin/python sqlite_aktar.py --dene         # soru-cevap oturumları; --dene yalnız gösterir
+.venv/bin/python kart_testi_aktar.py --dene     # kart testleri
+```
+
+### Soru-cevap oturumu
+
+Kart testinden ayrı bir akıştır (Yeni Oturum → Canlı Ölçüm). Kalibrasyon yalnız sinyal temizken sayar; uzun kesilmede baştan başlar. Her sorunun skoru, sakin hâle göre `0,55 × GSR z + 0,25 × nabız z + 0,20 × görüntü z`'dir (Ayarlar'dan değişir). Ölçülemeyen sinyal çıkarılır, kalan ağırlıklar yeniden ölçeklenir. Görüntü tek başına karar vermez.
+
+Sorusuz yarım oturumlar: `.venv/bin/python yarim_oturumlar.py` listeler, `--sil` siler.
+
+## 10. Görüntü işleme
+
+MediaPipe ile yüzde 478 noktayı ve elleri izler, saniyede bir değer yayınlar (`goruntu_isleme/server.py`). **Yalan hükmü vermez**; kişinin kendi normaline göre yüz hareketliliğini söyler. Kamera görüntüsü kaydedilmez.
+
+**Python 3.9–3.12 gerekir.** Ana uygulama `baslat.py --goruntu` ile açar. Tek başına çalıştırma (`goruntu_isleme` klasöründen):
+
+| Seçenek (`python server.py …`) | Ne yapar |
+|---|---|
+| `--camera N` / `--camera http://…/video` / `--camera tarayici` | Kamera numarası, IP kamera adresi ya da telefonun tarayıcısı |
+| `--exposure -5 --gamma 2.2` | Loş ortamda 30 FPS için |
+| `--no-preview` | Önizleme penceresi açmaz |
+| `--guided` | Etiketli kayıt için rehberli soru akışı |
+| `--record` | Özellikleri `data/` altına yazar |
+
+**Telefon kamerası:** tarayıcılar kamerayı yalnız HTTPS'te açtığı için sayfa kendinden imzalı sertifikayla çalışır. Telefon ilk açılışta "bağlantı gizli değil" uyarısı verir: Gelişmiş → Devam et. Kart testinde ayrı sayfa gerekmez, kart sayfası kamera iznini de ister.
+
+`GET /latest` ve `ws://…:8001/ws` her saniye şunu verir:
+
+```jsonc
+{
+  "tur": "goruntu", "t": 1792322522.96,
+  "vision": {
+    "face_detected": true,
+    "blink_rate": 12, "blink_ms": 130,        // dakikadaki kırpma, ortalama süresi
+    "gaze_away": 0, "gaze_dir": "merkez",     // son 10 sn'de bakış kaçırma
+    "au_events": 2,                           // son 10 sn'de kaş hareketi
+    "face_touch": false, "touch_region": null,
+    "head_gesture": null, "motion": 0.18, "head_yaw": 0.07, "head_pitch": 0.02
+  },
+  "olaylar": [[1792322522.41, "kirpma"]],     // kirpma | bakis_kacirma | mikro_ifade | dokunma | bas_jesti
+  "vision_score": 0.31,                       // 0..1; kalibrasyon bitene kadar null
+  "features": { "smile_std": 0.012 /* … 15 özellik */ },
+  "calibrating": false, "calibration_left": 0, "fps": 30.0
+}
+```
+
+- **Skor:** `0,75 × z(smile_std) + 0,25 × z(furrow_std)`. Sakin < 0,25, artmış < 0,5, yüksek ≥ 0,5. Kalibrasyon `POST /calibrate?sure=60` ile istenir.
+- **Dokunma bölgeleri:** ağız, burun, göz, çene, alın, yanak, kulak, saç, boyun.
+- `train.py` kişiye özel model eğitir, `evaluate.py` başka kişide dener.
+
+**Kör test (3 kişi, 36 bölüm):** bölüm bazında AUC 1,00 / 0,75 / 0,83. Bir kişiyle eğitilen model başkasında genellemedi (%50–67, şans %50). Bu yüzden görüntü kart tahminine katılmaz.
+
+**Bilinen sorun:** "kaş hareketi" göz kapağına göre ölçüldüğü için göz kırpmalar da çoğu zaman kaş hareketi sayılır.
+
+## 11. Arayüz
+
+React 18, TypeScript, Vite, Tailwind, uPlot. Yalnız backend'le konuşur (REST ve websocket).
+
+| Sayfa | Ne yapılır |
+|---|---|
+| Genel Bakış | Son durum ve kısayollar |
+| Katılımcılar | Soru-cevap oturumu katılımcıları |
+| Yeni Oturum → Canlı Ölçüm | Soru-cevap oturumu: kalibrasyon, sorular, canlı grafik |
+| Kart Testi | Hazırlık, test yönetimi, sonuç |
+| Görüntü İşleme | Canlı kamera değerleri ve kalibrasyon |
+| Oturum Özeti | Üstte son kart testinin sonucu ve grafikleri, altta son soru-cevap oturumu |
+| Oturum Geçmişi | Bütün kart testleri ve oturumlar; satıra tıklayınca bütün ayrıntısı açılır |
+| Ayarlar | Süreler, ağırlıklar, şifre, dışa aktarma |
+
+**Kart testi sonucunda:** tahmin ve güven, kart sıralaması, yalnız GSR ve yalnız nabız sıraları, her tur sonundaki tahmin, bütün testin grafiği, kart pencereleri (−8…+9 sn, hesapta kullanılan saniyeler gölgeli) ve görüntü olayları tablosu.
+
+Kodda `src/pages` sayfaları, `src/components` parçaları, `src/services` backend bağlantısını tutar.
+
+## 12. Güvenlik ve kişisel veri
+
+- **Git'e girmeyenler:** `veri_hatti/kayitlar/`, `backend/kart_testleri/`, veri tabanı dosyaları, `backend/.env`, `backend/.gizli_anahtar`, sertifikalar, ekran görüntüleri, `hazir_veri_setleri/`. Nabız, terleme ve yüz verisi kişisel sağlık verisidir ve bu depo herkese açıktır.
+- **Giriş:** `/api/login` dışındaki bütün uçlar ve websocket'ler anahtar ister. İmza anahtarı `YALAN_MAKINESI_GIZLI_ANAHTAR` ortam değişkeninden okunur; yoksa ilk açılışta üretilir.
+- **CORS** yalnız bu bilgisayardaki sayfalara açıktır.
+- **Supabase'te RLS açıktır**, kapatmayın: web API'si tablolara erişemez, backend doğrudan bağlanır.
+- Telefon sayfalarının adresindeki `k` anahtarı her açılışta değişir.
+- Kart testinde isim yazılmaz, K kodu kullanılır.
+
+## 13. Sonuçlar ve sınırlar
+
+### Hazır veri setleri
+
+Pencereler, ağırlıklar ve eşikler herkese açık saklanan bilgi deneylerinden alındı (OSF: gdfqa, mgbck, xm926). 5 kartta şansla doğru bulma %20, ortalama sıra 3'tür.
+
+| Tur | Doğru bulma | Gizli kartın ortalama sırası | Kişi |
+|---|---|---|---|
+| 1 | %41 | 2,17 | 146 |
+| 3 | %56 | 1,79 | 127 |
+| 5 | %62 | 1,63 | 74 |
+| 8 | %71 | 1,45 | 74 |
+
+### Kendi testlerimiz
+
+Gerçek kartı bilinen 14 test (11'i 5 tur, 3'ü 3 tur):
+
+| | Bizim | Şansla beklenen |
+|---|---|---|
+| Doğru tahmin | 5/14 (%36) | %20 |
+| Gerçek kart ilk 2 sırada | 11/14 (%79) | %40 |
+| Gerçek kart ilk 3 sırada | 13/14 (%93) | %60 |
+| Ortalama sıra | 1,93 | 3 |
+
+Şansla 5 ya da daha çok doğru çıkma olasılığı ~%13'tür, yani doğru sayısı tek başına kanıt değildir. İlk 2 sıra sonucu şansla ~%0,4 olasılıkla çıkar; ancak bu ölçü sonuçlar görüldükten sonra seçildi. Sonuç bir **ön bulgudur**.
+
+### Sınırlar
+
+- Az kişi, eşit olmayan ortam ve tur sayısı; testlerin en az ikisinde kişi sistemi biliyordu, birinde sistemi kandırmaya çalıştı.
+- Sıcakta ve terli elde GSR alt sınıra iner; yarıda kalan testlerin çoğu bu yüzden durdu.
+- Sinyali temiz testlerde de yanlış tahmin oldu; her hata ortama bağlanamaz.
+- Bazı kişilerde GSR kartlara çok az tepki verir; o zaman kararı nabız verir.
+- Kulak klipsi bir atımı kaçırınca sonraki atım da kaybolabilir.
+
+## 14. Açık konular
+
+- Aynı koşulda (5 tur, serin ve sessiz ortam, içinden "hayır") daha çok kişiyle test.
+- ESP32 ekranı: görüntü 90° sola döndürüldü, yerleşim ise yatay (320×240) çizilmiş. Dik ekranda sağ taraf kesilir; yerleşim yeniden çizilmeli ya da `setRotation(3)`'e dönülmeli.
+- Kaş hareketinin göz kırpmadan ayrılması; görüntünün gizli kartı ayırıp ayırmadığının ölçülmesi.
+- Görüntü işleme için otomatik test yok.
+- Windows'ta terminal araçlarının (`kart_testi/`) okuyucuyu düzgün kapattığı gerçek kartla denenmedi.

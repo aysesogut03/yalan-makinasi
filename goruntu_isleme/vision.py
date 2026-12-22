@@ -467,7 +467,7 @@ class VisionAnalyzer:
             self.smooth = score if self.smooth is None else \
                 (1 - a) * self.smooth + a * score
             score = round(self.smooth, 3)
-        # Kart testi için olayların kendi zamanları (kart anına göre pencere: kart_testi_kararlari.txt,
+        # Kart testi için olayların kendi zamanları (kart anına göre pencere: README.md, 7. bölüm,
         # 8. bölüm). Yukarıdaki sayılar 10/30 sn'lik pencerelerden; bunlar ise olayın oluştuğu an.
         olaylar = sorted(
             [[round(b, 3), "kirpma"] for b in self.blinks if b > self.son_snapshot]

@@ -150,10 +150,6 @@ def _ozet(sifre: str, tuz: str) -> str:
     return hashlib.pbkdf2_hmac("sha256", sifre.encode("utf-8"), bytes.fromhex(tuz), 120_000).hex()
 
 
-def sifre_kayitli_mi(kullanici: str) -> bool:
-    return kullanici in (_ham_oku().get("giris_sifresi") or {})
-
-
 def sifre_dogru_mu(kullanici: str, sifre: str) -> bool | None:
     """Ayarlarda şifre kaydı yoksa None (koddaki varsayılan şifre geçerli)."""
     kayit = (_ham_oku().get("giris_sifresi") or {}).get(kullanici)

@@ -2,7 +2,7 @@
 # sayfasındaki "Hazır mı?" kutusu ve bütün sayfalardaki üst çubuk rozeti).
 #
 # Veri hattının canlı kayıt klasöründen yalnızca yeni satırlar okunur (dosya baştan okunmaz),
-# son 60 sn bellekte tutulur. Hazır kararı testin ön kontrolüyle aynıdır (kalite.olcutler.on_kontrol):
+# son 60 sn bellekte tutulur. Hazır kararı testin ön kontrolüyle aynıdır (kart_testi.olcutler.on_kontrol):
 # kutu "Teste hazır" diyorsa test başlayınca ön kontrol de geçer.
 
 import statistics as st
@@ -108,7 +108,7 @@ def _hesapla(veri: bool, gsr: list[tuple[float, float]], atimlar: list[float], o
         egim = _egim(pencere) if elektrot and len(pencere) >= 10 and pencere[-1][0] - pencere[0][0] >= 5 else None
         sonuc["gsr"] = {"elektrot": elektrot, "mv": round(mv), "egim_mv_sn": None if egim is None else round(egim, 1),
                         "oturdu": None if egim is None else abs(egim) < OTURDU_MV_SN}
-        # Testin ön kontrolüyle aynı karar (kalite.olcutler.on_kontrol), aynı pencere
+        # Testin ön kontrolüyle aynı karar (kart_testi.olcutler.on_kontrol), aynı pencere
         sure = min(kt.ON_KONTROL_SN, son_t - gsr[0][0])
         son_gsr = [g for t, g in gsr if t >= son_t - sure]
         eksikler += [s[0].upper() + s[1:] for s in on_kontrol(son_gsr, sum(1 for t in atimlar if t >= son_t - sure), sure)]

@@ -19,3 +19,10 @@ backend/kart_testleri/
 
 # baslat.py: önceki çalıştırmanın süreç numaraları
 .baslat.pid
+
+# Word belgeleri: sunum notu (kişisel test sonuçları) ve Word geçici dosyaları
+sunum_notu.docx
+~$*
+
+# npm run build çıktısı
+arayuz/dist/

@@ -1,6 +1,6 @@
-# KALİTE: Bir kaydın modelin veri seti için uygun olup olmadığını ölçer.
+# KART TESTİ: Gizli kartı bulan testin çekirdeği ve sensörleri test öncesi sınayan araçlar.
 #
-# BU DOSYA (kalite/ekran.py): Kartları kişinin önündeki ekranda (bilgisayar ya da aynı Wi-Fi'deki
+# BU DOSYA (kart_testi/ekran.py): Kartları kişinin önündeki ekranda (bilgisayar ya da aynı Wi-Fi'deki
 #   telefon tarayıcısı) gösteren küçük web sunucusu.
 #
 # AYRINTI: Veri setlerindeki deneylerde kart bilgisayar ekranında ~1 sn görünür; soru anını

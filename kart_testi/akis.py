@@ -1,28 +1,28 @@
-# KALİTE: Bir kaydın modelin veri seti için uygun olup olmadığını ölçer.
+# KART TESTİ: Gizli kartı bulan testin çekirdeği ve sensörleri test öncesi sınayan araçlar.
 #
-# BU DOSYA (kalite/kart_testi.py): Arayüz olmadan kart testi: kaydı açar, soruları sırayla
+# BU DOSYA (kart_testi/akis.py): Arayüz olmadan kart testi: kaydı açar, soruları sırayla
 #   gösterir, her sorunun sorulduğu anı kaydeder.
 #
 # AYRINTI: Okuyucuyu arka planda başlatır (kayıt kayitlar/<tarih>/ klasörüne gider), 60 sn
 #   kalibrasyondan sonra 5 iskambil kartının her birini turlar halinde karışık sırayla sorar
-#   (--tur, varsayılan 5). Varsayılanlar veri_hatti/kart_testi_kararlari.txt'deki kararlardır:
+#   (--tur, varsayılan 5). Varsayılanlar README.md, 7. bölüm'deki kararlardır:
 #   5 sayı kartı, 5 tur, 3 sn kart, 20 sn aralık, 30 sn mola, sessiz cevap. Soru
 #   anları kayıt klasöründeki sorular.csv'ye, testin ayarları kart_testi.json'a yazılır. Kişi
 #   5 karttan birini gizlice seçer; operatör bilmez (hazir_veri_setleri/README.md, Yöntem 1b).
 #   Kalibrasyonun sonunda son 30 sn'ye bakılır: GSR yoksa, alt sınıra yakınsa ya da atım
 #   gelmiyorsa test durur; sensör düzeltilip test yeniden başlatılır. İki yol var:
 #   Ekran modu (--ekran, veri setlerindeki deneylere benzer): kartlar kişinin önündeki ekranda
-#     (bilgisayar ya da aynı Wi-Fi'deki telefon; kalite/ekran.py) 3 sn görünür, sorular arası
+#     (bilgisayar ya da aynı Wi-Fi'deki telefon; kart_testi/ekran.py) 3 sn görünür, sorular arası
 #     20 sn. Her turun başında 5 kartın dışında bir "tampon" kart gösterilir ve puanlanmaz:
 #     duraklamadan sonraki ilk uyarıya herkes, yalan söylemese de, büyük tepki verir.
 #     Turlar arasında mola verilir; moladan sonra (ve testin başında) ekranda 3 sn "+" görünür, sonra
 #     tampon kart gelir. Soru anını ekran kendisi bildirir; kimse tuşa basmaz.
 #     Kişi varsayılan olarak içinden "hayır" der (konuşmak nabzı kendi başına oynatır).
 #   Operatör modu: operatör soruyu sesli sorar, kartın adını söylediği an Enter'a basar; bir
-#     soru bozulduysa sonraki soruda "x" + Enter ile önceki iptal edilir. Kullanım (veri_hatti'dan):
-#     .venv/bin/python -m kalite.kart_testi --adres /dev/cu.usbserial-0001 --ekran
-#     .venv\Scripts\python -m kalite.kart_testi --adres COM3 --ekran          (Windows)
-#     .venv/bin/python -m kalite.kart_testi --adres /dev/cu.usbserial-0001 --ekran \
+#     soru bozulduysa sonraki soruda "x" + Enter ile önceki iptal edilir. Kullanım (proje kökünden):
+#     veri_hatti/.venv/bin/python -m kart_testi.akis --adres /dev/cu.usbserial-0001 --ekran
+#     veri_hatti\.venv\Scripts\python -m kart_testi.akis --adres COM3 --ekran          (Windows)
+#     veri_hatti/.venv/bin/python -m kart_testi.akis --adres /dev/cu.usbserial-0001 --ekran \
 #         --kartlar "maça 3,kupa 6,sinek 8,karo 5,kupa 10"
 #   Test bitince okuyucu macOS/Linux'ta SIGINT ile, Windows'ta CTRL_BREAK ile durdurulur
 #   (Windows SIGINT göndermeyi desteklemez); okuyucu bunu Ctrl+C gibi karşılar ve kaydı kapatır.
@@ -40,6 +40,7 @@ import threading
 import time
 from pathlib import Path
 
+from . import KAYITLAR, VERI_HATTI
 from .olcutler import on_kontrol
 
 VARSAYILAN_KARTLAR = "maça 2,kupa 5,sinek 7,karo 4,kupa 9"
@@ -144,7 +145,8 @@ def sensorleri_kontrol_et(klasor: Path) -> dict:
 def okuyucuyu_baslat(adres: str, kayit_klasoru: str) -> tuple[subprocess.Popen, Path]:
     surec = subprocess.Popen(
         [sys.executable, "-u", "-m", "okuyucu", "--adres", adres, "--sessiz", "--canli-yok",
-         "--kayit-klasoru", kayit_klasoru],
+         "--kayit-klasoru", str(Path(kayit_klasoru).resolve())],
+        cwd=VERI_HATTI,
         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace",
         env={**os.environ, "PYTHONIOENCODING": "utf-8"},
         **({"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP} if WINDOWS else {"start_new_session": True}),
@@ -156,7 +158,7 @@ def okuyucuyu_baslat(adres: str, kayit_klasoru: str) -> tuple[subprocess.Popen, 
         if not satir:
             break
         if satir.startswith("Kayıt klasörü:"):
-            klasor = Path(satir.split(":", 1)[1].split("(")[0].strip())
+            klasor = Path(satir.split(":", 1)[1].rsplit("(", 1)[0].strip())
     if klasor is None:
         surec.kill()
         raise RuntimeError("okuyucu başlamadı; kart takılı mı, port doğru mu? (ls /dev/cu.*)")
@@ -350,7 +352,7 @@ def ekran_testi_yurut(klasor: Path, surec: subprocess.Popen, ekran, kartlar: lis
 
 
 def main(argv: list[str] | None = None) -> int:
-    komut_satiri = argparse.ArgumentParser(prog="python -m kalite.kart_testi",
+    komut_satiri = argparse.ArgumentParser(prog="python -m kart_testi.akis",
                                            description="Arayüz olmadan kart testi (5 iskambil kartı, 5 tur).")
     komut_satiri.add_argument("--adres", required=True, help="kartın seri portu (ör. /dev/cu.usbserial-0001)")
     komut_satiri.add_argument("--kartlar", default=VARSAYILAN_KARTLAR,
@@ -364,7 +366,7 @@ def main(argv: list[str] | None = None) -> int:
                               help="kişi 'hayır'ı içinden mi sesli mi desin (varsayılan: ekran modunda sessiz, "
                                    "operatör modunda sesli)")
     komut_satiri.add_argument("--tur", type=int, default=TUR_SAYISI, help=f"tur sayısı (varsayılan: {TUR_SAYISI})")
-    komut_satiri.add_argument("--kayit-klasoru", default="kayitlar", help="kaydın yazılacağı klasör (varsayılan: kayitlar)")
+    komut_satiri.add_argument("--kayit-klasoru", default=str(KAYITLAR), help="kaydın yazılacağı klasör (varsayılan: veri_hatti/kayitlar)")
     komut_satiri.add_argument("--kalibrasyon", type=float, default=60, help="kalibrasyon süresi, sn (varsayılan: 60)")
     komut_satiri.add_argument("--aralik", type=float, default=20, help="sorular arası süre, sn (varsayılan: 20)")
     komut_satiri.add_argument("--mola", type=float, default=30, help="ekran modunda turlar arası mola, sn (varsayılan: 30)")
@@ -419,7 +421,7 @@ def main(argv: list[str] | None = None) -> int:
                                    argumanlar.aralik, rastgele, argumanlar.tur, ayarlar)
         sayilan = sum(1 for k in kayitlar if k["sira"] and not k["iptal"])
         print(f"\nTest bitti: {sayilan} soru sayıldı. Sorular: {klasor / 'sorular.csv'}")
-        print("Kişiye seçtiği kartı sorun, sonra: .venv/bin/python -m kalite.kart_degerlendir --gizli \"kart adı\"")
+        print("Kişiye seçtiği kartı sorun, sonra: veri_hatti/.venv/bin/python -m kart_testi.kart_degerlendir --gizli \"kart adı\"")
         return 0
     except (RuntimeError, KeyboardInterrupt, EOFError) as hata:
         print(f"\nTest yarıda kaldı ({hata or 'durduruldu'}). Sorulan sorular kaydedildi: {klasor / 'sorular.csv'}")

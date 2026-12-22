@@ -1,6 +1,6 @@
-# KALİTE: Bir kaydın modelin veri seti için uygun olup olmadığını ölçer.
+# KART TESTİ: Gizli kartı bulan testin çekirdeği ve sensörleri test öncesi sınayan araçlar.
 #
-# BU DOSYA (kalite/kart_degerlendir.py): Kart testi kaydını veri setindeki modelin kurallarıyla
+# BU DOSYA (kart_testi/kart_degerlendir.py): Kart testi kaydını veri setindeki modelin kurallarıyla
 #   değerlendirir: gizlenen kart diğerlerinden ayrılıyor mu?
 #
 # AYRINTI: hazir_veri_setleri/README.md, 7. bölümdeki model uygulanır; sistemin analiz
@@ -21,8 +21,8 @@
 #   --gizli verilince sonuç, kayıt klasörünün yanındaki
 #   kart_testi_sonuclari.csv'ye bir satır olarak eklenir (aynı kayıt yeniden değerlendirilirse
 #   satırı güncellenir); böylece birkaç kişinin testi yan yana karşılaştırılır. Kullanım:
-#     .venv/bin/python -m kalite.kart_degerlendir                      en son kart testi kaydı
-#     .venv/bin/python -m kalite.kart_degerlendir --gizli "kupa papazı"
+#     veri_hatti/.venv/bin/python -m kart_testi.kart_degerlendir                      en son kart testi kaydı
+#     veri_hatti/.venv/bin/python -m kart_testi.kart_degerlendir --gizli "kupa papazı"
 
 import argparse
 import bisect
@@ -33,6 +33,7 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
+from . import KAYITLAR
 from .olcutler import ADC_ALT_MV, gsr_olc, nabiz_olc, temiz_araliklar
 
 GSR_ONCE, GSR_SONRA = (-2.0, 0.0), (1.0, 6.0)
@@ -293,12 +294,12 @@ def _en_son_kart_testi(kok: Path) -> Path | None:
 
 
 def main(argv: list[str] | None = None) -> int:
-    komut_satiri = argparse.ArgumentParser(prog="python -m kalite.kart_degerlendir",
+    komut_satiri = argparse.ArgumentParser(prog="python -m kart_testi.kart_degerlendir",
                                            description="Kart testi kaydını veri setindeki modelin kurallarıyla değerlendirir.")
     komut_satiri.add_argument("klasor", nargs="?", help="kayıt klasörü (verilmezse en son kart testi)")
     komut_satiri.add_argument("--gizli", help="kişinin seçtiği kart (testten sonra öğrenilir)")
     argumanlar = komut_satiri.parse_args(argv)
-    klasor = Path(argumanlar.klasor) if argumanlar.klasor else _en_son_kart_testi(Path("kayitlar"))
+    klasor = Path(argumanlar.klasor) if argumanlar.klasor else _en_son_kart_testi(KAYITLAR)
     if klasor is None or not (klasor / "sorular.csv").exists():
         print("Kart testi kaydı bulunamadı (sorular.csv olan bir kayıt klasörü gerekir).", file=sys.stderr)
         return 1

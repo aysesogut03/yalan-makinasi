@@ -20,7 +20,7 @@
 #   (ör. Arduino IDE'nin Seri Monitörü) ya da bağlantı koparsa okuyucu kapanmaz: birkaç saniyede
 #   bir yeniden dener ve durumu kayitlar/baglanti.json'a yazar (backend bunu Ayarlar ve Canlı
 #   Ölçüm'de gösterir). Bu seçenek olmadan eskisi gibi bağlanamayınca ya da bağlantı kopunca çıkar.
-#   Windows'ta başka bir program (ör. kalite/kart_testi.py) okuyucuyu CTRL_BREAK ile durdurur;
+#   Windows'ta başka bir program (ör. kart_testi/akis.py) okuyucuyu CTRL_BREAK ile durdurur;
 #   okuyucu bunu Ctrl+C gibi karşılar, kaydı düzgün kapatır ve portu bırakır.
 
 import argparse

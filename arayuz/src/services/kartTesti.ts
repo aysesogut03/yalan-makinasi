@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
 import { api, tokenli } from './api';
 
-// Kart testi (veri_hatti/kart_testi_kararlari.txt). Akış backend'de yürür (backend/kart_testi_akisi.py);
-// tahmin veri hattının kodundan gelir (veri_hatti/kalite/kart_degerlendir.py). Arayüz yalnızca
+// Kart testi (README.md, 7. bölüm). Akış backend'de yürür (backend/kart_testi_akisi.py);
+// tahmin kart_testi/kart_degerlendir.py'den gelir. Arayüz yalnızca
 // yönlendirir ve gösterir: burada hiçbir skor hesaplanmaz.
 
 export interface KartAyarlari {

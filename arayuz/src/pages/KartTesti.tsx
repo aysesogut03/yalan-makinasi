@@ -15,7 +15,7 @@ import type { Hazirlik } from '../services/hazirlik';
 import { useGoruntuStream } from '../services/goruntu';
 import { KameraKarti } from './VisionPage';
 
-// Kart testi (veri_hatti/kart_testi_kararlari.txt, 6. bölüm): hazırlık, test sırasında ilerleme ve
+// Kart testi (README.md, 7. bölüm): hazırlık, test sırasında ilerleme ve
 // "bozuldu" düğmesi, tüm test ve kart pencereleri grafikleri, bitiş ve sonuç. Akış backend'de yürür;
 // kişinin telefonu yalnızca yönerge, "+", kart ve mola yazısı gösterir, sonucu asla göstermez.
 // ESP32 veri işlemez: kesilmeler (veri, elektrot, nabız) backend'de ham akıştan bulunur, burada gösterilir.

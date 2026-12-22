@@ -1,19 +1,19 @@
 # KART TESTİ AKIŞI: kart testini backend'den (arayüzden) yürütür.
 #
-# Kurallar veri_hatti/kart_testi_kararlari.txt'de. Bu dosya terminal aracının (veri_hatti/kalite/
-# kart_testi.py, ekran modu) yaptığını aynen yapar ve aynı dosyaları yazar. Tahmin değişmesin diye
-# aracın parçaları içe aktarılır, kopyalanmaz:
-#   soru sırası ve tampon kart       kalite.kart_testi.ekran_sirasi
-#   sorular.csv, kart_testi.json     kalite.kart_testi.sorulari_yaz / ayarlari_yaz
-#   kişinin önündeki ekran (telefon) kalite.ekran.Ekran (kart anı = kartın ekrana çizildiği an)
-#   sensör ön kontrolü               kalite.kart_testi.son_saniyeler + kalite.olcutler.on_kontrol
-#   tahmin                           kalite.kart_degerlendir (kaydi_oku, kartlari_degerlendir, ozet)
+# Kurallar README.md, 7. bölümde. Bu dosya terminal aracının (kart_testi/akis.py, ekran modu)
+# yaptığını aynen yapar ve aynı dosyaları yazar. Tahmin değişmesin diye aracın parçaları içe
+# aktarılır, kopyalanmaz:
+#   soru sırası ve tampon kart       kart_testi.akis.ekran_sirasi
+#   sorular.csv, kart_testi.json     kart_testi.akis.sorulari_yaz / ayarlari_yaz
+#   kişinin önündeki ekran (telefon) kart_testi.ekran.Ekran (kart anı = kartın ekrana çizildiği an)
+#   sensör ön kontrolü               kart_testi.akis.son_saniyeler + kart_testi.olcutler.on_kontrol
+#   tahmin                           kart_testi.kart_degerlendir (kaydi_oku, kartlari_degerlendir, ozet)
 #
 # Araçtan tek farkı: kendi okuyucusunu açmaz. Seri portu aynı anda yalnızca bir program açabilir
-# (4. bölüm); sistemin çalışan okuyucusunun canlı kaydı (veri_hatti/kayitlar/<tarih>/) kullanılır.
+# (README, 7. bölüm); sistemin çalışan okuyucusunun canlı kaydı (veri_hatti/kayitlar/<tarih>/) kullanılır.
 # Test bitince test aralığındaki ölçümler (±30 sn) test klasörüne kopyalanır. Klasör terminal aracının
-# klasörüyle aynı biçimdedir; "python -m kalite.kart_degerlendir <klasör>" ile de değerlendirilir ve
-# aynı skorları vermelidir (kabul testi, 5. bölüm).
+# klasörüyle aynı biçimdedir; "python -m kart_testi.kart_degerlendir <klasör>" ile de değerlendirilir ve
+# aynı skorları vermelidir (README, 7. bölüm).
 #
 # Test klasörleri backend/kart_testleri/<tarih_saat>/ altındadır (kişisel veri, git'e girmez).
 # veri_hatti/kayitlar/ altına konmaz: backend orada en yeni klasörü canlı kayıt sayar.
@@ -30,14 +30,14 @@ import time
 from dataclasses import asdict
 from pathlib import Path
 
-_VERI_HATTI = str(Path(__file__).resolve().parent.parent / "veri_hatti")
-if _VERI_HATTI not in sys.path:
-    sys.path.append(_VERI_HATTI)
+_KOK = str(Path(__file__).resolve().parent.parent)
+if _KOK not in sys.path:
+    sys.path.append(_KOK)
 
-from kalite import kart_degerlendir as kd  # noqa: E402
-from kalite import kart_testi as kt  # noqa: E402
-from kalite.ekran import VARSAYILAN_KAPI, Ekran  # noqa: E402
-from kalite.olcutler import on_kontrol  # noqa: E402
+from kart_testi import kart_degerlendir as kd  # noqa: E402
+from kart_testi import akis as kt  # noqa: E402
+from kart_testi.ekran import VARSAYILAN_KAPI, Ekran  # noqa: E402
+from kart_testi.olcutler import on_kontrol  # noqa: E402
 
 import sinyal_arsivi  # noqa: E402
 from kayit_okuyucu import CanliOkuyucu, canli_mi, en_guncel_oturum  # noqa: E402
@@ -60,9 +60,9 @@ def _sertifika():
         print(f"Kart sayfası HTTP açılıyor (sertifika üretilemedi: {hata})", flush=True)
         return None
 PAY_SN = 30            # ölçümler test aralığının bu kadar dışından da kopyalanır
-SAKINLESME_SN = 10     # telefon bağlantısı geri gelince (4. bölüm)
+SAKINLESME_SN = 10     # telefon bağlantısı geri gelince
 
-# Kararlaştırılan ayarlar (2. bölüm): 10 kişilik testlerde ve sunumda aynı
+# Kararlaştırılan ayarlar (README, 7. bölüm): 10 kişilik testlerde ve sunumda aynı
 KARARLAR = {
     "kartlar": ["maça 2", "kupa 5", "sinek 7", "karo 4", "kupa 9"],
     "tur_sayisi": 5, "aralik_sn": 20.0, "kart_suresi_sn": 3.0, "mola_sn": 30.0,
@@ -125,7 +125,7 @@ def olcumleri_kopyala(kaynaklar: list[Path], hedef: Path, bas: float, son: float
     return (hedef / "olcumler.csv").exists()
 
 
-# --- görüntü (kart_testi_kararlari.txt, 8. bölüm): tahmine KATILMAZ (ağırlık 0), gösterilir ve kaydedilir ---
+# --- görüntü (README.md, 7. bölüm): tahmine KATILMAZ (ağırlık 0), gösterilir ve kaydedilir ---
 # Görüntü pencereleri (kart 3 sn ekranda): taban -8..-2 (önceki kartın etkisi geçmiş, yeni kart beklentisi
 # başlamamış; 2 sn'lik taban göz kırpma için çok kısa), kart sırasında 0..3 (kırpma bastırılır), kart
 # sonrasında 3..6 (kırpma toparlanır). Tek 0..5 penceresi bu iki zıt etkiyi birbirine katıyordu
@@ -214,9 +214,19 @@ def _siralama(sonuclar: list, alan: str) -> list[str]:
     return [k.kart for k in sorted((k for k in sonuclar if getattr(k, alan) is not None), key=lambda k: -getattr(k, alan))]
 
 
+def kayitli_sonucu_tamamla(sonuc: dict | None) -> dict | None:
+    """Veri tabanındaki sonuca, orada tutulmayan alanları kayıtlı kart skorlarından ekler. Ölçüm dosyaları
+    başka bilgisayarda olan testin özeti de böylece tam görünür; skorlar yeniden hesaplanmaz."""
+    if not sonuc or not sonuc.get("kartlar"):
+        return sonuc
+    kartlar = [kd.KartSonucu(**k) for k in sonuc["kartlar"]]
+    return {**sonuc, "gecersiz": _gecersiz_nedenleri(kartlar), "sayilan_soru": sum(k.soru_sayisi for k in kartlar),
+            "gsr_siralama": _siralama(kartlar, "gsr_z"), "nabiz_siralama": _siralama(kartlar, "nabiz_z")}
+
+
 def degerlendir(klasor: Path, gizli: str | None = None) -> tuple[dict, dict]:
     """Bir kart testi klasörünü (backend'in ya da terminal aracının) veri hattının kurallarıyla değerlendirir.
-    Kart skorları yalnızca kalite.kart_degerlendir'de hesaplanır; burada onlar karşılaştırılır."""
+    Kart skorları yalnızca kart_testi.kart_degerlendir'de hesaplanır; burada onlar karşılaştırılır."""
     sorular = kd.kaydi_oku(klasor)
     sonuclar = kd.kartlari_degerlendir(sorular)
     gecersiz = _gecersiz_nedenleri(sonuclar)
@@ -701,7 +711,7 @@ def klasor_gosterimleri(klasor: Path) -> list[dict]:
 def sinyal(klasorler: list[Path], gosterimler: list[dict], bas: float, son: float,
            goruntu_klasoru: Path | None = None) -> dict:
     """Testin tamamının GSR ve nabız serisi (GSR saniyede 5 nokta) ve her gösterimin kart penceresi.
-    Grafikler içindir; tahmin her zaman ham kayıttan kalite.kart_degerlendir ile hesaplanır."""
+    Grafikler içindir; tahmin her zaman ham kayıttan kart_testi.kart_degerlendir ile hesaplanır."""
     gsr_t, gsr_v, atimlar = [], [], []
     for k in klasorler:
         for r in _csv_oku(k / "olcumler.csv"):

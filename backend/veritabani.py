@@ -154,7 +154,7 @@ CREATE TABLE IF NOT EXISTS veri_seti (
     guncelleme           {ondalik} NOT NULL
 );
 
--- Kart testi (veri_hatti/kart_testi_kararlari.txt, 7. bölüm). Kişi adla değil kodla (K1, K2...) tutulur.
+-- Kart testi (README.md, 7. bölüm). Kişi adla değil kodla (K1, K2...) tutulur.
 CREATE TABLE IF NOT EXISTS {ks}kart_testleri (
     id              {kimlik},
     kayit_id        TEXT    NOT NULL UNIQUE,
@@ -604,7 +604,7 @@ def veri_seti_listele() -> list[dict]:
 
 
 # --- KART TESTİ ---
-# Ham sinyaller buraya konmaz (kart_testi_kararlari.txt, 7e): test klasöründe kalır, burada adı tutulur.
+# Ham sinyaller buraya konmaz (README.md, 7. bölüm): test klasöründe kalır, burada adı tutulur.
 
 _KART_JSON = ("kartlar", "on_kontrol", "ekran")
 _SONUC_JSON = ("kartlar", "tur_tahminleri")

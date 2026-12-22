@@ -9,7 +9,7 @@
 # Görüntü sunucusunun adresi: backend/.env'de GORUNTU_URL (varsayılan http://127.0.0.1:8001).
 # Görüntü sunucusu kapalıysa backend normal çalışır; yalnızca görüntü değerleri boş kalır.
 #
-# Görüntü işleme yalan hükmü vermez (goruntu_isleme/README.md, 6. bölüm). Buradaki "tepki",
+# Görüntü işleme yalan hükmü vermez (README.md, 10. bölüm). Buradaki "tepki",
 # kişinin oturumdaki normal davranışına göre sapmadır; karar puanlamanın işidir.
 
 import json

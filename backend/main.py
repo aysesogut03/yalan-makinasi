@@ -642,8 +642,8 @@ def disa_aktar():
                     headers={"Content-Disposition": f'attachment; filename="{ad}"'})
 
 
-# 8. Kart testi (veri_hatti/kart_testi_kararlari.txt). Akış backend/kart_testi_akisi.py'de; tahmin
-# veri_hatti/kalite/kart_degerlendir.py'den gelir. Aynı anda tek test yürür; telefon ekranı 8770 kapısında.
+# 8. Kart testi (README.md, 7. bölüm). Akış backend/kart_testi_akisi.py'de; tahmin
+# kart_testi/kart_degerlendir.py'den gelir. Aynı anda tek test yürür; telefon ekranı 8770 kapısında.
 class KartTestiAc(BaseModel):
     kisi_kodu: str
     degisiklik: dict | None = None      # yalnızca deneme için (ör. sahte ESP ile kısa test); sunumda boş
@@ -756,6 +756,7 @@ def kart_testi_getir(kayit_id: str):
     test = vt.kart_testi_getir(kayit_id, ayrintili=True)
     if test is None:
         raise HTTPException(status_code=404, detail="Kart testi bulunamadı")
+    test["sonuc"] = kart_testi_akisi.kayitli_sonucu_tamamla(test["sonuc"])
     return test
 
 

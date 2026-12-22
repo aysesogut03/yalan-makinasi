@@ -1,7 +1,7 @@
-# TESTLER: Otomatik kontroller. Veri hattının her parçasının doğru çalıştığını denetler.
-#   Çalıştırmak için (veri_hatti klasöründen): .venv/bin/python -m unittest -v
+# TESTLER: Otomatik kontroller. Kart testinin doğru çalıştığını denetler.
+#   Çalıştırmak için (proje kökünden): veri_hatti/.venv/bin/python -m unittest discover -s kart_testi -t .
 #
-# BU DOSYA (tests/test_kalite.py): Kalite raporunu denetler: uygun kaydı uygun, sorunlu
+# BU DOSYA (kart_testi/tests/test_kart_testi.py): Kalite raporunu denetler: uygun kaydı uygun, sorunlu
 #   kaydı sorunlu buluyor mu?
 #
 # AYRINTI: Uydurma atım ve GSR dizileriyle denenir: tam düzenli (üretilmiş) atımlar,
@@ -24,8 +24,8 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
-from kalite.__main__ import rapor
-from kalite.olcutler import (akis_olc, ardisik_fark_sapmasi_ms, genel_karar, gsr_olc, gsr_tepki_karari, gsr_tepkisi,
+from kart_testi.__main__ import rapor
+from kart_testi.olcutler import (akis_olc, ardisik_fark_sapmasi_ms, genel_karar, gsr_olc, gsr_tepki_karari, gsr_tepkisi,
                              kendiliginden_tepki_sayisi, nabiz_olc, nefes_farki, nefes_karari, on_kontrol,
                              temiz_araliklar)
 
@@ -175,7 +175,7 @@ class KartTestiTesti(unittest.TestCase):
                 yazici.writerow([f"{t0 + q:.3f}", sira, tur, kart, kart, 0])
 
     def test_gizlenen_kart_ilk_sirada(self):
-        from kalite.kart_degerlendir import kaydi_oku, kartlari_degerlendir
+        from kart_testi.kart_degerlendir import kaydi_oku, kartlari_degerlendir
         with tempfile.TemporaryDirectory() as gecici:
             klasor = Path(gecici)
             self.kart_testi_yaz(klasor, "karo kızı")
@@ -186,14 +186,14 @@ class KartTestiTesti(unittest.TestCase):
             self.assertTrue(all(k.karar == "DOĞRU" for k in sonuclar[1:]))
 
     def test_tepki_yoksa_yalan_denmez(self):
-        from kalite.kart_degerlendir import kaydi_oku, kartlari_degerlendir
+        from kart_testi.kart_degerlendir import kaydi_oku, kartlari_degerlendir
         with tempfile.TemporaryDirectory() as gecici:
             klasor = Path(gecici)
             self.kart_testi_yaz(klasor, None)
             self.assertTrue(all(k.karar != "YALAN" for k in kartlari_degerlendir(kaydi_oku(klasor))))
 
     def test_kirpilan_gsr_tepkisi_sayilmaz(self):
-        from kalite.kart_degerlendir import gsr_tepkisi
+        from kart_testi.kart_degerlendir import gsr_tepkisi
         zaman = [i / 50 for i in range(1000)]
         normal = [400.0 - (30 if 11 <= t <= 16 else 0) for t in zaman]
         kirpik = [max(142.0, 170.0 - (60 if 11 <= t <= 16 else 0)) for t in zaman]
@@ -201,7 +201,7 @@ class KartTestiTesti(unittest.TestCase):
         self.assertIsNone(gsr_tepkisi(zaman, kirpik, 10.0))
 
     def test_iptal_edilen_soru_sayilmaz(self):
-        from kalite.kart_degerlendir import kaydi_oku
+        from kart_testi.kart_degerlendir import kaydi_oku
         with tempfile.TemporaryDirectory() as gecici:
             klasor = Path(gecici)
             self.kart_testi_yaz(klasor, "karo kızı")
@@ -211,7 +211,7 @@ class KartTestiTesti(unittest.TestCase):
             self.assertEqual(len(kaydi_oku(klasor)), 14)
 
     def test_bir_kartta_gsr_yoksa_test_gecersiz(self):
-        from kalite.kart_degerlendir import gecersiz_nedeni, kaydi_oku, kartlari_degerlendir, ozet, rapor
+        from kart_testi.kart_degerlendir import gecersiz_nedeni, kaydi_oku, kartlari_degerlendir, ozet, rapor
         with tempfile.TemporaryDirectory() as gecici:
             klasor = Path(gecici)
             self.kart_testi_yaz(klasor, "karo kızı")
@@ -232,7 +232,7 @@ class KartTestiTesti(unittest.TestCase):
             self.assertEqual((satir["model_tahmini"], satir["model_sira"]), ("GEÇERSİZ", ""))
 
     def test_varsayilanlar_kararlarla_ayni(self):
-        from kalite import kart_testi as K
+        from kart_testi import akis as K
         self.assertEqual(K.TUR_SAYISI, 5)
         self.assertEqual(K.kartlari_oku(K.VARSAYILAN_KARTLAR), ["maça 2", "kupa 5", "sinek 7", "karo 4", "kupa 9"])
         kaynak = Path(K.__file__).read_text(encoding="utf-8")
@@ -241,7 +241,7 @@ class KartTestiTesti(unittest.TestCase):
 
     def test_okuyucu_windowsta_ctrl_break_ile_durur(self):
         from unittest import mock
-        from kalite import kart_testi as K
+        from kart_testi import akis as K
         surec = mock.Mock()
         surec.poll.return_value = None
         with mock.patch.object(K, "WINDOWS", True), mock.patch.object(K.signal, "CTRL_BREAK_EVENT", 1, create=True):
@@ -335,7 +335,7 @@ class NefesTesti(unittest.TestCase):
         self.assertEqual(nefes_karari(*[nefes_farki([], [(0, 60)])[0]] * 2)[0], "olculemedi")
 
     def test_rapor_dosyadan(self):
-        from kalite.nefes_testi import bolumleri_yaz, rapor as nefes_raporu
+        from kart_testi.nefes_testi import bolumleri_yaz, rapor as nefes_raporu
         with tempfile.TemporaryDirectory() as gecici:
             klasor = Path(gecici)
             t0 = 1800000000.0
@@ -353,7 +353,7 @@ class NefesTesti(unittest.TestCase):
 
 class EkranTesti(unittest.TestCase):
     def test_kart_gorunumu(self):
-        from kalite.ekran import kart_gorunumu
+        from kart_testi.ekran import kart_gorunumu
         self.assertEqual(kart_gorunumu("sinek 2"), {"simge": "♣", "deger": "2", "kirmizi": False})
         self.assertEqual(kart_gorunumu("kupa onlusu"), {"simge": "♥", "deger": "10", "kirmizi": True})
         self.assertEqual(kart_gorunumu("karo kızı")["deger"], "Q")
@@ -363,7 +363,7 @@ class EkranTesti(unittest.TestCase):
         self.assertEqual(kart_gorunumu("joker"), {"yazi": "JOKER"})
 
     def test_kart_ani_ekranin_cizdigi_an(self):
-        from kalite.ekran import Ekran
+        from kart_testi.ekran import Ekran
         ekran = Ekran(kapi=0)
         taban = f"http://127.0.0.1:{ekran.kapi}"
         k = ekran.anahtar
@@ -411,7 +411,7 @@ class EkranTesti(unittest.TestCase):
             ekran.kapat()
 
     def test_anahtarsiz_baglanilamaz_ve_ekrani_baskasi_alinca_uyarilir(self):
-        from kalite.ekran import Ekran
+        from kart_testi.ekran import Ekran
         uyarilar = []
         ekran = Ekran(kapi=0, bildir=uyarilar.append)
         taban = f"http://127.0.0.1:{ekran.kapi}"
@@ -435,7 +435,7 @@ class EkranTesti(unittest.TestCase):
             ekran.kapat()
 
     def test_telefon_kopunca_birkac_saniyede_anlasilir_donunce_beklenir(self):
-        from kalite import ekran as ekran_modulu
+        from kart_testi import ekran as ekran_modulu
         ekran = ekran_modulu.Ekran(kapi=0)
         taban = f"http://127.0.0.1:{ekran.kapi}"
         k = ekran.anahtar
@@ -464,7 +464,7 @@ class EkranTesti(unittest.TestCase):
     def test_baska_cihaz_uyarisi_ekran_kilidi_disinda_verilir(self):
         # Uyarıyı alan taraf (backend) kendi kilidini alıp ekranı sorgulayabilir; ekran kilidi
         # tutuluyorsa ikisi birbirini bekler ve test donar.
-        from kalite.ekran import Ekran
+        from kart_testi.ekran import Ekran
         sonuclar = []
 
         def bildir(_):
@@ -482,7 +482,7 @@ class EkranTesti(unittest.TestCase):
             ekran.kapat()
 
     def test_ekran_cevap_vermezse_soru_sayilmaz(self):
-        from kalite.ekran import Ekran
+        from kart_testi.ekran import Ekran
         ekran = Ekran(kapi=0)
         try:
             self.assertIsNone(ekran.kart("sinek 2", zaman_asimi=0.3))
@@ -491,7 +491,7 @@ class EkranTesti(unittest.TestCase):
             ekran.kapat()
 
     def test_her_tur_tamponla_baslar(self):
-        from kalite.kart_testi import ekran_sirasi
+        from kart_testi.akis import ekran_sirasi
         kartlar = KartTestiTesti.KARTLAR
         sira = ekran_sirasi(kartlar, random.Random(1), 3, None)
         self.assertEqual(len(sira), 18)
@@ -502,7 +502,7 @@ class EkranTesti(unittest.TestCase):
             self.assertEqual(sorted(k for k, tampon in bu_tur if not tampon), sorted(kartlar))
 
     def test_tampon_yazilisi_farkli_ayni_kart_olamaz(self):
-        from kalite.kart_testi import ayni_kart_var_mi, rastgele_tampon
+        from kart_testi.akis import ayni_kart_var_mi, rastgele_tampon
         kartlar = ["maça ası", "kupa papazı", "karo kızı", "sinek valesi", "kupa onlusu"]
         self.assertTrue(ayni_kart_var_mi("kupa papaz", kartlar))
         self.assertTrue(ayni_kart_var_mi("maça as", kartlar))
@@ -512,7 +512,7 @@ class EkranTesti(unittest.TestCase):
             self.assertFalse(ayni_kart_var_mi(rastgele_tampon(kartlar, rastgele), kartlar))
 
     def test_kart_disi_seceneklerde_tampon_istenir(self):
-        from kalite.kart_testi import main as kart_main
+        from kart_testi.akis import main as kart_main
         with tempfile.TemporaryDirectory() as gecici:
             ortak = ["--adres", "socket://127.0.0.1:1", "--kayit-klasoru", gecici, "--ekran"]
             self.assertEqual(kart_main(ortak + ["--kartlar", "kırmızı,mavi,yeşil,sarı,beyaz"]), 1)
@@ -521,13 +521,13 @@ class EkranTesti(unittest.TestCase):
                                                 "--tampon", "sinek ası"]), 1)
 
     def test_bozulan_sorular_iptal(self):
-        from kalite.kart_testi import bozulanlari_iptal_et
+        from kart_testi.akis import bozulanlari_iptal_et
         kayitlar = [{"sira": i, "iptal": 0} for i in range(0, 6)]
         self.assertEqual(bozulanlari_iptal_et(kayitlar, "2, 5 99 x"), [2, 5])
         self.assertEqual([k["iptal"] for k in kayitlar], [0, 0, 1, 0, 0, 1])
 
     def test_kamera_karesi_yalniz_etkin_ekrandan_ve_istenince(self):
-        from kalite.ekran import Ekran
+        from kart_testi.ekran import Ekran
         gelen, istenir = [], [True]
         ekran = Ekran(kapi=0, kare=gelen.append, kamera_istenir=lambda: istenir[0])
         taban, k = f"http://127.0.0.1:{ekran.kapi}", ekran.anahtar
@@ -574,7 +574,7 @@ class EkranTesti(unittest.TestCase):
     def test_sertifika_verilince_https(self):
         import importlib.util
         import ssl
-        from kalite.ekran import Ekran
+        from kart_testi.ekran import Ekran
         tanim = importlib.util.spec_from_file_location(
             "yerel_sertifika", Path(__file__).resolve().parents[2] / "goruntu_isleme" / "yerel_sertifika.py")
         modul = importlib.util.module_from_spec(tanim)
@@ -595,7 +595,7 @@ class EkranTesti(unittest.TestCase):
 
 class SonucTablosuTesti(unittest.TestCase):
     def test_ayni_kayit_guncellenir(self):
-        from kalite.kart_degerlendir import ozet, tabloya_yaz
+        from kart_testi.kart_degerlendir import ozet, tabloya_yaz
         with tempfile.TemporaryDirectory() as gecici:
             kok = Path(gecici)
             klasor = kok / "2026-12-17_10-00-00"
@@ -671,7 +671,7 @@ class GsrTepkiTesti(unittest.TestCase):
         self.assertEqual(kendiliginden_tepki_sayisi(tepkili_gsr(60, [], 0), 0, 60), 0)
 
     def test_rapor_dosyadan(self):
-        from kalite.gsr_tepki_testi import anlari_yaz, rapor as tepki_raporu
+        from kart_testi.gsr_tepki_testi import anlari_yaz, rapor as tepki_raporu
         with tempfile.TemporaryDirectory() as gecici:
             klasor = Path(gecici)
             t0 = 1800000000.0

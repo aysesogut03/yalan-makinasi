@@ -97,7 +97,7 @@ export const goruntuService = {
     (await api.get(`/oturumlar/${oturumId}/goruntu`)).data,
 };
 
-// Skor seviyeleri goruntu_isleme/README.md 5. bölümle aynı
+// Skor seviyeleri README.md, 10. bölümle aynı
 export const skorSeviyesi = (skor: number | null | undefined) => {
   if (typeof skor !== 'number') return { ad: 'Bekleniyor', renk: '#94a3b8', zemin: 'bg-gray-100 text-gray-500' };
   if (skor < 0.25) return { ad: 'Sakin', renk: '#10b981', zemin: 'bg-emerald-50 text-emerald-700' };

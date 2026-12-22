@@ -17,7 +17,7 @@ import unittest
 PYSERIAL_VAR = importlib.util.find_spec("serial") is not None
 
 
-@unittest.skipUnless(PYSERIAL_VAR, "pyserial kurulu değil (README.md, 7. bölüm)")
+@unittest.skipUnless(PYSERIAL_VAR, "pyserial kurulu değil (README.md, 3. bölüm)")
 class SeriKaynakTestleri(unittest.TestCase):
     def satirlari_al(self, *parcalar: bytes) -> list[str]:
         from okuyucu.baglanti.seri_kaynak import SeriKaynak

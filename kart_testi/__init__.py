@@ -1,6 +1,6 @@
-# KALİTE: Bir kaydın modelin veri seti için uygun olup olmadığını ölçer.
+# KART TESTİ: Gizli kartı bulan testin çekirdeği ve sensörleri test öncesi sınayan araçlar.
 #
-# BU KLASÖR (kalite/): Okuyucunun yazdığı kayıt klasörünü (kayitlar/<tarih>/) okur, nabız ve
+# BU KLASÖR (kart_testi/): Okuyucunun yazdığı kayıt klasörünü (kayitlar/<tarih>/) okur, nabız ve
 #   GSR sinyalinin kalitesini ölçer ve "uygun / zayıf / uygun değil" diye rapor verir.
 #
 # AYRINTI: Ölçütler hazir_veri_setleri/README.md'deki "Sensör testi kuralı"ndan gelir: 2–3 dk
@@ -11,12 +11,17 @@
 #   aynen uygulanır). Okuyucuya dokunmaz; yalnızca onun yazdığı dosyaları okur.
 #     olcutler.py          ölçümler ve kararlar (dosya okumaz, yalnızca sayılarla çalışır)
 #     __main__.py          kayıt klasörünü okur, olcutler.py'yi çağırır, raporu yazar
-#     kart_testi.py        arayüz olmadan kart testi: kaydı açar, soru anlarını sorular.csv'ye yazar
+#     akis.py              arayüz olmadan kart testi: kaydı açar, soru anlarını sorular.csv'ye yazar
 #     ekran.py, ekran.html kartları kişinin önündeki ekranda (bilgisayar ya da telefon) gösterir
 #     kart_degerlendir.py  kart testini modelin kurallarıyla değerlendirir: gizlenen kart ayrılıyor mu
 #     nefes_testi.py       yavaş nefes testi: kulak klipsi nabızdaki hızlı değişimi yakalıyor mu
 #     gsr_tepki_testi.py   derin nefes testi: GSR bu kişide tepki veriyor mu
-#   Kullanım (veri_hatti klasöründen):
-#     .venv/bin/python -m kalite                         en son kayıt
-#     .venv/bin/python -m kalite kayitlar/2026-12-16_14-03-10
-#     .venv/bin/python -m kalite --bas 60 --sure 180     yalnızca 60.–240. saniyeler
+#   Kullanım (proje kökünden):
+#     veri_hatti/.venv/bin/python -m kart_testi                     en son kayıt
+#     veri_hatti/.venv/bin/python -m kart_testi veri_hatti/kayitlar/2026-12-16_14-03-10
+#     veri_hatti/.venv/bin/python -m kart_testi --bas 60 --sure 180     yalnızca 60.–240. saniyeler
+
+from pathlib import Path
+
+VERI_HATTI = Path(__file__).resolve().parent.parent / "veri_hatti"
+KAYITLAR = VERI_HATTI / "kayitlar"

@@ -17,7 +17,7 @@ from collections.abc import Iterator
 try:
     import serial
 except ImportError as hata:
-    raise ImportError("pyserial kurulu değil; kurulum için README.md, 7. bölüm") from hata
+    raise ImportError("pyserial kurulu değil; kurulum için README.md, 3. bölüm") from hata
 
 
 EN_UZUN_SATIR = 1000

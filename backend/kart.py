@@ -3,7 +3,7 @@
 # ESP32'nin ekranı kendi GSR/nabız göstergesine görüntü işlemenin skorunu da katar ve oturum
 # bitince birleşik tepki skorunu gösterir. Seri port veri hattının (okuyucu) elindedir; bu
 # yüzden komutlar veri hattının canlı yayınına (ws://127.0.0.1:8765) gönderilir, o da ESP32'ye
-# iletir. Biçimler veri_hatti/README.md, 4. bölüm:
+# iletir. Biçimler README.md, 4. bölüm:
 #   G,<0-100>   canlı görüntü skoru (ifade hareketliliği × 100), saniyede bir; -1 = yok
 #   R,<0-100>   oturumun birleşik tepki skoru (analiz.py); -1 = temizle (yeni oturum)
 # Veri hattı kapalıysa sessizce yeniden dener; backend'in geri kalanı etkilenmez.

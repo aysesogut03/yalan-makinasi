@@ -12,7 +12,6 @@
 #     python3 baslat.py --kur              ortamları ve paketleri kurar
 #   Çalıştırma:
 #     python3 baslat.py                    sahte ESP32 ile (donanım gerekmez)
-#     python3 baslat.py --wokwi            Wokwi ile (VS Code'da: Wokwi: Start Simulator)
 #     python3 baslat.py --adres COM3       gerçek ESP32 ile (macOS: /dev/cu.usbserial-0001)
 #     python3 baslat.py --esp-bul          gerçek ESP32'nin portunu kendisi bulur (yoksa "ESP'yi takın" der)
 #   Kolay başlatma: Windows'ta Baslat.bat, macOS'ta Baslat.command dosyasına çift tıklanır.
@@ -41,7 +40,6 @@ from pathlib import Path
 KOK = Path(__file__).resolve().parent
 WINDOWS = os.name == "nt"
 ARAYUZ_ADRESI = "http://localhost:5173"
-WOKWI_KAPISI = 4000
 PID_DOSYASI = KOK / ".baslat.pid"      # bu başlatıcının ve açtığı parçaların süreç numaraları (.gitignore'da)
 # ESP32 kartlarındaki USB-seri yongalarının üretici numaraları (Bluetooth seri portları bunlardan değildir)
 ESP_USB = {0x10C4: "CP210x", 0x1A86: "CH340/CH9102", 0x0403: "FTDI", 0x303A: "Espressif"}
@@ -237,7 +235,7 @@ GORUNTU_PARCALARI = ("görüntü", "sahte görüntü")
 GORUNTU_YENIDEN_DENEME = 3
 
 
-def parcalari_hazirla(argumanlar: argparse.Namespace) -> tuple[list[Parca], str | None]:
+def parcalari_hazirla(argumanlar: argparse.Namespace) -> list[Parca]:
     veri_hatti, backend = KOK / "veri_hatti", KOK / "backend"
     parcalar = [
         Parca("backend", [str(ortam_python(backend)), "-m", "uvicorn", "main:app", "--port", "8000",
@@ -245,9 +243,7 @@ def parcalari_hazirla(argumanlar: argparse.Namespace) -> tuple[list[Parca], str 
         Parca("arayüz", [npm_komutu(), "run", "dev", "--", "--port", "5173", "--strictPort"], KOK / "arayuz", 5173),
     ]
     adres = None
-    if argumanlar.wokwi:
-        adres = f"rfc2217://localhost:{WOKWI_KAPISI}"
-    elif argumanlar.adres:
+    if argumanlar.adres:
         adres = argumanlar.adres
     else:
         parcalar.append(Parca("sahte ESP32", [str(ortam_python(veri_hatti)), "-m", "simulator"], veri_hatti, 7600))
@@ -269,7 +265,7 @@ def parcalari_hazirla(argumanlar: argparse.Namespace) -> tuple[list[Parca], str 
         # Kamera ve MediaPipe gerekmez; backend'in Python ortamındaki fastapi/uvicorn yeter
         parcalar.append(Parca("sahte görüntü", [str(ortam_python(backend)), "sahte_sunucu.py", "--port", "8001"],
                               KOK / "goruntu_isleme", 8001))
-    return parcalar, ("wokwi" if argumanlar.wokwi else None)
+    return parcalar
 
 
 def eksikleri_bul(parcalar: list[Parca]) -> list[str]:
@@ -354,18 +350,6 @@ def kur(goruntu: bool) -> int:
     return 0
 
 
-def wokwiyi_bekle(yonetici: Yonetici) -> None:
-    if kapi_acik_mi(WOKWI_KAPISI):
-        return
-    yonetici.yaz("wokwi", "VS Code'da Cmd/Ctrl+Shift+P → 'Wokwi: Start Simulator' ile simülasyonu başlatın…")
-    bitis = time.monotonic() + 180
-    while not kapi_acik_mi(WOKWI_KAPISI):
-        if time.monotonic() > bitis:
-            raise RuntimeError(f"Wokwi 3 dakikada açılmadı ({WOKWI_KAPISI} kapısı kapalı)")
-        time.sleep(0.5)
-    yonetici.yaz("wokwi", "simülasyon açık")
-
-
 def kapatma_isteginde_durdur(*_) -> None:
     raise KeyboardInterrupt
 
@@ -378,7 +362,6 @@ def main(argv: list[str] | None = None) -> int:
             signal.signal(getattr(signal, isaret), kapatma_isteginde_durdur)
     komut_satiri = argparse.ArgumentParser(prog=KOMUT, description="Bütün sistemi tek komutla açar.")
     kaynak = komut_satiri.add_mutually_exclusive_group()
-    kaynak.add_argument("--wokwi", action="store_true", help="Wokwi simülasyonuna bağlan (4000 kapısı)")
     kaynak.add_argument("--adres", help="gerçek ESP32'nin seri portu (COM3, /dev/cu.usbserial-0001)")
     kaynak.add_argument("--esp-bul", action="store_true",
                         help="gerçek ESP32'nin portunu bul; bulunamazsa sahte ESP'ye geçmeden çık")
@@ -418,7 +401,7 @@ def main(argv: list[str] | None = None) -> int:
             print(f"Birden çok ESP gibi port var: {', '.join(esp)}; {esp[0]} kullanılıyor (başkası için: --adres).")
         argumanlar.adres = esp[0]
         print(f"ESP bulundu: {esp[0]}", flush=True)
-    parcalar, bekle = parcalari_hazirla(argumanlar)
+    parcalar = parcalari_hazirla(argumanlar)
     eksik = eksikleri_bul(parcalar)
     if eksik:
         print("Kurulum eksik:\n  - " + "\n  - ".join(eksik) + "\nÖnce şunu çalıştırın: " + KOMUT + " --kur" + (" --goruntu" if argumanlar.goruntu else ""))
@@ -427,7 +410,7 @@ def main(argv: list[str] | None = None) -> int:
         print("UYARI: backend/.env içinde DATABASE_URL yok. Katılımcılar ve ölçümler ekibin ortak\n"
               "veri tabanına DEĞİL, yalnızca bu bilgisayardaki SQLite dosyasına yazılacak; ekip\n"
               "bunları göremez. Bağlantı adresini proje sahibinden isteyip backend/.env dosyasına\n"
-              "koyun (ayrıntı: backend/README.md). İnternetsiz deneme yapıyorsanız devam edebilirsiniz.")
+              "koyun (ayrıntı: README.md, 9. bölüm). İnternetsiz deneme yapıyorsanız devam edebilirsiniz.")
     dolu = [f"{p.kapi} ({p.ad})" for p in parcalar if kapi_acik_mi(p.kapi)]
     if dolu:
         print("Bu kapılar başka bir program tarafından kullanılıyor: " + ", ".join(dolu)
@@ -437,8 +420,6 @@ def main(argv: list[str] | None = None) -> int:
     yonetici = Yonetici()
     try:
         for parca in parcalar:
-            if parca.ad == "veri hattı" and bekle == "wokwi":
-                wokwiyi_bekle(yonetici)
             yonetici.baslat(parca)
         yonetici.yaz("başlatıcı", f"sistem hazır: {ARAYUZ_ADRESI}  (giriş: admin / 123, kapatmak için Ctrl+C)")
         if not argumanlar.tarayici_yok:

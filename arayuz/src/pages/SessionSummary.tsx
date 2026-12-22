@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
-  Activity, HeartPulse, Droplets, AlertTriangle, FileText, CheckCircle2, RefreshCw, Gauge, ListChecks,
+  Activity, ArrowLeft, HeartPulse, Droplets, AlertTriangle, FileText, CheckCircle2, RefreshCw, Gauge, ListChecks,
 } from 'lucide-react';
 import {
   sessionService, AnalizSonucu, OturumDetay, OturumSinyali, SoruTuru, Karar,
@@ -78,7 +78,7 @@ const SinyalGrafigi: React.FC<{ sinyal: OturumSinyali }> = ({ sinyal }) => {
   );
 };
 
-const SoruOturumuOzeti: React.FC = () => {
+const SoruOturumuOzeti: React.FC<{ oturumId?: number | null }> = ({ oturumId = null }) => {
   const [oturumlar, setOturumlar] = useState<OturumDetay[]>([]);
   const [seciliId, setSeciliId] = useState<number | null>(null);
   const [oturum, setOturum] = useState<OturumDetay | null>(null);
@@ -94,7 +94,7 @@ const SoruOturumuOzeti: React.FC = () => {
     sessionService.getSessions()
       .then((liste: OturumDetay[]) => {
         setOturumlar(liste);
-        const istenen = Number(sessionStorage.getItem('sonOturumId'));
+        const istenen = oturumId ?? Number(sessionStorage.getItem('sonOturumId'));
         const secilecek = liste.find((o) => o.id === istenen) ?? liste[liste.length - 1];
         setSeciliId(secilecek ? secilecek.id : null);
         if (!secilecek) setYukleniyor(false);
@@ -103,7 +103,7 @@ const SoruOturumuOzeti: React.FC = () => {
         setHata('Oturumlar alınamadı. Backend sunucusu açık mı?');
         setYukleniyor(false);
       });
-  }, []);
+  }, [oturumId]);
 
   const yukle = useCallback(async (id: number) => {
     setYukleniyor(true);
@@ -184,10 +184,7 @@ const SoruOturumuOzeti: React.FC = () => {
       {/* Başlık + oturum seçimi */}
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <span className="mb-1 block text-xs font-bold uppercase tracking-[0.18em] text-brand-orange">
-            ARAŞTIRMA ARAYÜZÜ / 03
-          </span>
-          <h1 className="text-3xl font-black tracking-tight text-brand-navy">Oturum Özeti ve Analiz</h1>
+          <h2 className="text-xl font-black text-brand-navy">Soru-cevap oturumu</h2>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <select
@@ -388,11 +385,29 @@ const SoruOturumuOzeti: React.FC = () => {
   );
 };
 
-// Oturum Özeti: üstte kart testi özeti (son biten test), altta soru-cevap oturumunun özeti
-export const SessionSummary: React.FC = () => (
+// Oturum Özeti: üstte kart testi sonucu (son biten test), altta soru-cevap oturumu.
+// Oturum Geçmişi'nden bir soru-cevap oturumu açıldıysa (oturumId) yalnız onun ayrıntısı gösterilir.
+export const SessionSummary: React.FC<{ oturumId?: number | null; onGeri?: () => void }> = ({ oturumId = null, onGeri }) => (
   <div className="max-w-6xl animate-fadeUp space-y-10">
-    <KartTestiOzeti />
-    <SoruOturumuOzeti />
+    <div className="flex flex-wrap items-end justify-between gap-4">
+      <div>
+        <span className="mb-1 block text-xs font-bold uppercase tracking-[0.18em] text-brand-orange">
+          ARAŞTIRMA ARAYÜZÜ / 03
+        </span>
+        <h1 className="text-3xl font-black tracking-tight text-brand-navy">Oturum Özeti ve Analiz</h1>
+      </div>
+      {oturumId != null && (
+        <button
+          type="button"
+          onClick={onGeri}
+          className="flex items-center gap-1.5 rounded-xl border border-gray-200 bg-white px-3 py-2 text-xs font-bold text-brand-navy hover:bg-gray-50 cursor-pointer"
+        >
+          <ArrowLeft size={13} /> Oturum Geçmişi
+        </button>
+      )}
+    </div>
+    {oturumId == null && <KartTestiOzeti />}
+    <SoruOturumuOzeti oturumId={oturumId} />
   </div>
 );
 

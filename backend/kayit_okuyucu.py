@@ -13,7 +13,7 @@ NABIZ_TUTMA_SN = 6     # son geçerli nabız bu kadar süre ekranda tutulur
 NABIZ_YUMUSATMA = 0.3  # üstel ortalama katsayısı (küçük = daha sakin)
 MIN_KAYIT_BAYT = 100000
 # ESP32 veri işlemez, yalnızca gönderir; kesilmeyi burada ham akıştan buluruz. Eşik, kart kodundaki
-# NABIZ_YOK kuralıyla aynı (veri_hatti/README.md, 4. bölüm): 2 saniyedir atım gelmediyse nabız kesik.
+# NABIZ_YOK kuralıyla aynı (README.md, 4. bölüm): 2 saniyedir atım gelmediyse nabız kesik.
 NABIZ_KESIK_SN = 2.0
 
 
@@ -66,7 +66,7 @@ def csv_oku(yol):
 
 
 def _atim_araliklari(zamanlar):
-    # analiz.py ve veri hattıyla (kalite/olcutler.py) aynı sınır: 0.33-1.5 sn (40-180 bpm)
+    # analiz.py ve kart testiyle (kart_testi/olcutler.py) aynı sınır: 0.33-1.5 sn (40-180 bpm)
     return [b - a for a, b in zip(zamanlar, zamanlar[1:]) if ATIM_MIN_SN <= b - a <= ATIM_MAX_SN]
 
 

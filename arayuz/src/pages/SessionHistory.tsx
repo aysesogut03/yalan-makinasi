@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { History, Calendar, User, Activity, AlertCircle, FileText } from 'lucide-react';
+import { History, User, AlertCircle, ChevronRight } from 'lucide-react';
 import { sessionService, participantService } from '../services/api';
 import { KartTestleriListesi } from '../components/KartTestleriListesi';
 
@@ -19,7 +19,10 @@ interface Katilimci {
   ad_soyad: string;
 }
 
-export const SessionHistory: React.FC<{ onKartTestiAc?: (kayitId: string) => void }> = ({ onKartTestiAc }) => {
+export const SessionHistory: React.FC<{
+  onKartTestiAc?: (kayitId: string) => void;
+  onOturumAc?: (id: number) => void;
+}> = ({ onKartTestiAc, onOturumAc }) => {
   const [oturumlar, setOturumlar] = useState<Oturum[]>([]);
   const [katilimcilar, setKatilimcilar] = useState<Record<number, string>>({});
   const [loading, setLoading] = useState<boolean>(true);
@@ -67,7 +70,7 @@ export const SessionHistory: React.FC<{ onKartTestiAc?: (kayitId: string) => voi
         <div className="flex items-center gap-2 rounded-2xl border border-gray-100 bg-white px-4 py-2 shadow-card">
           <History size={16} className="text-brand-orange" />
           <span className="text-xs font-bold text-brand-navy">
-            Toplam Kayıt: {oturumlar.length}
+            Soru-cevap: {oturumlar.length} kayıt
           </span>
         </div>
       </div>
@@ -79,8 +82,11 @@ export const SessionHistory: React.FC<{ onKartTestiAc?: (kayitId: string) => voi
         </div>
       )}
 
-      {/* Oturum Listesi Tablosu */}
+      <KartTestleriListesi onAc={onKartTestiAc} />
+
+      {/* Soru-cevap oturumları; satıra tıklayınca Oturum Özeti'nde bütün ayrıntısıyla açılır */}
       <div className="rounded-3xl border border-gray-100 bg-white p-6 shadow-card">
+        <h3 className="mb-4 text-base font-bold text-brand-navy">Soru-cevap oturumları</h3>
         {loading ? (
           <div className="py-12 text-center text-xs text-gray-400">
             Oturum geçmişi yükleniyor...
@@ -101,11 +107,12 @@ export const SessionHistory: React.FC<{ onKartTestiAc?: (kayitId: string) => voi
                   <th className="pb-3 font-bold">Ort. GSR</th>
                   <th className="pb-3 font-bold">Tepki Skoru</th>
                   <th className="pb-3 font-bold">Notlar</th>
+                  <th className="pb-3" />
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-50">
                 {oturumlar.map((o) => (
-                  <tr key={o.id} className="transition hover:bg-gray-50/50">
+                  <tr key={o.id} onClick={() => onOturumAc?.(o.id)} className="cursor-pointer transition hover:bg-gray-50/70">
                     <td className="py-4 font-mono text-xs font-bold text-gray-400">
                       #{String(o.id).padStart(3, '0')}
                     </td>
@@ -138,6 +145,9 @@ export const SessionHistory: React.FC<{ onKartTestiAc?: (kayitId: string) => voi
                     <td className="py-4 text-xs text-gray-500 max-w-xs truncate">
                       {o.notlar || '-'}
                     </td>
+                    <td className="py-4 text-right">
+                      <button type="button" className="inline-flex items-center gap-1 text-xs font-bold text-brand-orange cursor-pointer">Ayrıntı <ChevronRight size={13} /></button>
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -145,8 +155,6 @@ export const SessionHistory: React.FC<{ onKartTestiAc?: (kayitId: string) => voi
           </div>
         )}
       </div>
-
-      <KartTestleriListesi onAc={onKartTestiAc} />
     </div>
   );
 };

@@ -1,6 +1,6 @@
-# KALİTE: Bir kaydın modelin veri seti için uygun olup olmadığını ölçer.
+# KART TESTİ: Gizli kartı bulan testin çekirdeği ve sensörleri test öncesi sınayan araçlar.
 #
-# BU DOSYA (kalite/olcutler.py): Nabız, GSR ve veri akışı ölçütleri ile kararlar.
+# BU DOSYA (kart_testi/olcutler.py): Nabız, GSR ve veri akışı ölçütleri ile kararlar.
 #
 # AYRINTI: Dosya okumaz; zaman ve değer dizileri alır, sayı ve karar döndürür. Böylece
 #   testlerde uydurma dizilerle denenebilir. Nabız: atım aralıkları backend'deki kuralla

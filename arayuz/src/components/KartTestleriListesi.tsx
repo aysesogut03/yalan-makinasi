@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Spade } from 'lucide-react';
+import { ChevronRight, Spade } from 'lucide-react';
 import { GUVEN_ETIKET, kartTestiService } from '../services/kartTesti';
 import type { KayitliKartTesti } from '../services/kartTesti';
 
@@ -48,6 +48,7 @@ export const KartTestleriListesi: React.FC<{ onAc?: (kayitId: string) => void }>
                 <th className="pb-3 font-bold">Güven</th>
                 <th className="pb-3 font-bold">Gerçek kart</th>
                 <th className="pb-3 font-bold">Sonuç</th>
+                {onAc && <th className="pb-3" />}
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-50">
@@ -68,6 +69,11 @@ export const KartTestleriListesi: React.FC<{ onAc?: (kayitId: string) => void }>
                       </span>
                     ) : <span className="text-xs text-gray-400">--</span>}
                   </td>
+                  {onAc && (
+                    <td className="py-3 text-right">
+                      <button type="button" className="inline-flex items-center gap-1 text-xs font-bold text-brand-orange cursor-pointer">Ayrıntı <ChevronRight size={13} /></button>
+                    </td>
+                  )}
                 </tr>
               ))}
             </tbody>

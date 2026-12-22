@@ -19,7 +19,7 @@
 #     GSR, stresi en net gösteren sinyal olduğu için ağırlığı büyüktür. Görüntü z'si
 #     (backend/goruntu.py): sorudan 1-10 sn sonraki ifade hareketliliğinin, ilk asıl sorudan
 #     önceki normal değerine göre sapması. Görüntü tek başına zayıf bir işaret olduğu için
-#     ağırlığı en küçüktür (goruntu_isleme/README.md, 6. bölüm). Soru sonrası 10 sn'deki göz kaçırma
+#     ağırlığı en küçüktür (README.md, 10. bölüm). Soru sonrası 10 sn'deki göz kaçırma
 #     sayısı da normaline göre z-skoruna çevrilir; görüntü z'si ikisinden büyük olanıdır.
 #  5. Asıl soru, skoru hem gürültüden (z ≥ 2) hem de kontrol sorularının ortalamasından
 #     büyükse "tepki var" sayılır. Yalan oranı = tepki verilen asıl soru / asıl soru.
