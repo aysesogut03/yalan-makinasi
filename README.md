@@ -391,7 +391,7 @@ React 18, TypeScript, Vite, Tailwind, uPlot. Yalnız backend'le konuşur (REST v
 | Kart Testi | Hazırlık, test yönetimi, sonuç |
 | Görüntü İşleme | Canlı kamera değerleri ve kalibrasyon |
 | Oturum Özeti | Üstte son kart testinin sonucu ve grafikleri, altta son soru-cevap oturumu |
-| Oturum Geçmişi | Bütün kart testleri ve oturumlar; satıra tıklayınca bütün ayrıntısı açılır |
+| Oturum Geçmişi | Bütün kart testleri ve oturumlar; satıra tıklayınca test bitince çıkan sonuç Oturum Özeti'nde açılır (durdurulan testte nedeni yazar) |
 | Ayarlar | Süreler, ağırlıklar, şifre, dışa aktarma |
 
 **Kart testi sonucunda:** tahmin ve güven, kart sıralaması, yalnız GSR ve yalnız nabız sıraları, her tur sonundaki tahmin, bütün testin grafiği, kart pencereleri (−8…+9 sn, hesapta kullanılan saniyeler gölgeli) ve görüntü olayları tablosu.

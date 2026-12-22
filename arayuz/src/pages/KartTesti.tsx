@@ -486,10 +486,10 @@ export const Grafikler: React.FC<{ sinyal: KartSinyali | null; olaylar: KartOlay
   </>
 );
 
-export const KartTesti: React.FC<{ onDurum?: (durum: BaglantiDurumu) => void; hazirlik?: Hazirlik | null; acilacakId?: string | null }> = ({ onDurum, hazirlik = null, acilacakId = null }) => {
+export const KartTesti: React.FC<{ onDurum?: (durum: BaglantiDurumu) => void; hazirlik?: Hazirlik | null }> = ({ onDurum, hazirlik = null }) => {
   const { test, bagli, setTest } = useKartTestiStream();
   const [gecmis, setGecmis] = useState<KayitliKartTesti[]>([]);
-  const [seciliId, setSeciliId] = useState<string | null>(acilacakId);   // Oturum Geçmişi'nden gelinirse o test açılır
+  const [seciliId, setSeciliId] = useState<string | null>(null);
   const [secili, setSecili] = useState<KayitliKartTesti | null>(null);
   const [sonuc, setSonuc] = useState<Sonuc | null>(null);
   const [sinyal, setSinyal] = useState<KartSinyali | null>(null);

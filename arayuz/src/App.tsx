@@ -18,7 +18,7 @@ import { useHazirlik, veriHattiDurumu } from './services/hazirlik';
 export function App() {
   const [activeTab, setActiveTab] = useState<string>('genel-bakis');
   const [acilacakKartTesti, setAcilacakKartTesti] = useState<string | null>(null);
-  // Oturum Geçmişi'nden açılan soru-cevap oturumu; null ise Oturum Özeti son kayıtları gösterir
+  // Oturum Geçmişi'nden açılan kart testi ya da soru-cevap oturumu; ikisi de null ise Oturum Özeti son kayıtları gösterir
   const [acilacakOturum, setAcilacakOturum] = useState<number | null>(null);
   const [durum, setDurum] = useState<BaglantiDurumu>('kapali');
   const [isAuthenticated, setIsAuthenticated] = useState<boolean>(false);
@@ -83,13 +83,13 @@ export function App() {
             <LiveMeasure onDurum={setDurum} onGoToVision={() => setActiveTab('goruntu')} />
           )}
 
-          {activeTab === 'kart-testi' && <KartTesti key={acilacakKartTesti ?? 'yeni'} onDurum={setDurum} hazirlik={hazirlik} acilacakId={acilacakKartTesti} />}
+          {activeTab === 'kart-testi' && <KartTesti onDurum={setDurum} hazirlik={hazirlik} />}
 
           {activeTab === 'goruntu' && <VisionPage />}
 
-          {activeTab === 'oturum-ozeti' && <SessionSummary oturumId={acilacakOturum} onGeri={() => { setAcilacakOturum(null); setActiveTab('oturum-gecmisi'); }} />}
+          {activeTab === 'oturum-ozeti' && <SessionSummary oturumId={acilacakOturum} kartTestiId={acilacakKartTesti} onGeri={() => { setAcilacakOturum(null); setAcilacakKartTesti(null); setActiveTab('oturum-gecmisi'); }} />}
 
-          {activeTab === 'oturum-gecmisi' && <SessionHistory onOturumAc={(id) => { setAcilacakOturum(id); setActiveTab('oturum-ozeti'); }} onKartTestiAc={(id) => { setAcilacakKartTesti(id); setActiveTab('kart-testi'); }} />}
+          {activeTab === 'oturum-gecmisi' && <SessionHistory onOturumAc={(id) => { setAcilacakOturum(id); setActiveTab('oturum-ozeti'); }} onKartTestiAc={(id) => { setAcilacakKartTesti(id); setActiveTab('oturum-ozeti'); }} />}
 
           {activeTab === 'ayarlar' && <SettingsPage />}
         </main>

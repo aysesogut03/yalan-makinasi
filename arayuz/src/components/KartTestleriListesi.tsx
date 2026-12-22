@@ -4,7 +4,7 @@ import { GUVEN_ETIKET, kartTestiService } from '../services/kartTesti';
 import type { KayitliKartTesti } from '../services/kartTesti';
 
 // Oturum Geçmişi'ndeki kart testleri listesi. Kart testleri oturumlardan ayrı tabloda tutulur
-// (kişi adla değil kodla). Satıra tıklayınca test Kart Testi sayfasında açılır.
+// (kişi adla değil kodla). Satıra tıklayınca testin sonucu Oturum Özeti'nde açılır.
 // 'suruyor' kalmış eski testler sistem kapanınca yarım kalmıştır
 const DURUM_ADI: Record<string, string> = { bitti: 'Bitti', iptal: 'Durduruldu', suruyor: 'Bitmedi' };
 const tarih = (sn: number) => new Date(sn * 1000).toLocaleString('tr-TR', { dateStyle: 'short', timeStyle: 'short' });

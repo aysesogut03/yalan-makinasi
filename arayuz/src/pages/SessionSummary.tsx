@@ -386,8 +386,9 @@ const SoruOturumuOzeti: React.FC<{ oturumId?: number | null }> = ({ oturumId = n
 };
 
 // Oturum Özeti: üstte kart testi sonucu (son biten test), altta soru-cevap oturumu.
-// Oturum Geçmişi'nden bir soru-cevap oturumu açıldıysa (oturumId) yalnız onun ayrıntısı gösterilir.
-export const SessionSummary: React.FC<{ oturumId?: number | null; onGeri?: () => void }> = ({ oturumId = null, onGeri }) => (
+// Oturum Geçmişi'nden bir kart testi (kartTestiId) ya da soru-cevap oturumu (oturumId) açıldıysa yalnız
+// onun ayrıntısı gösterilir.
+export const SessionSummary: React.FC<{ oturumId?: number | null; kartTestiId?: string | null; onGeri?: () => void }> = ({ oturumId = null, kartTestiId = null, onGeri }) => (
   <div className="max-w-6xl animate-fadeUp space-y-10">
     <div className="flex flex-wrap items-end justify-between gap-4">
       <div>
@@ -396,7 +397,7 @@ export const SessionSummary: React.FC<{ oturumId?: number | null; onGeri?: () =>
         </span>
         <h1 className="text-3xl font-black tracking-tight text-brand-navy">Oturum Özeti ve Analiz</h1>
       </div>
-      {oturumId != null && (
+      {(oturumId != null || kartTestiId != null) && (
         <button
           type="button"
           onClick={onGeri}
@@ -406,8 +407,8 @@ export const SessionSummary: React.FC<{ oturumId?: number | null; onGeri?: () =>
         </button>
       )}
     </div>
-    {oturumId == null && <KartTestiOzeti />}
-    <SoruOturumuOzeti oturumId={oturumId} />
+    {oturumId == null && <KartTestiOzeti acilacakId={kartTestiId} />}
+    {kartTestiId == null && <SoruOturumuOzeti oturumId={oturumId} />}
   </div>
 );
 
