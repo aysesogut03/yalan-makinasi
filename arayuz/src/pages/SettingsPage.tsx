@@ -513,7 +513,7 @@ export const SettingsPage: React.FC = () => {
         <div className="mb-3 flex items-center gap-2">
           <SlidersHorizontal size={16} className="text-brand-orange" />
           <h2 className="text-lg font-bold text-brand-navy">Hazır sorular</h2>
-          <span className="text-xs text-gray-500">Yeni Oturum'da ve Katılımcılar'daki "Ölç" ile bu sorular gelir.</span>
+          <span className="text-xs text-gray-500">Yeni Oturum'da ve Katılımcılar'daki "Ölç" ile bu sorular gelir. Yalnız soru-cevap oturumu için; kart testini etkilemez.</span>
         </div>
         {ayarlar ? (
           <div className="grid grid-cols-1 items-start gap-5">

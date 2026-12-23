@@ -107,6 +107,7 @@ export const NewSession: React.FC<NewSessionProps> = ({ onGoToMeasure }) => {
         <span className="mt-0.5 h-4 w-1 shrink-0 rounded-full bg-brand-orange" />
         <p>
           Bu sistem yalanı kesin olarak tespit etmez. Stres, hareket, sağlık durumu ve ortam gibi etkenler sinyalleri değiştirebilir.
+          <b className="mt-1 block text-brand-navy">Soru-cevap oturumu deneme amaçlıdır; asıl test Kart Testi sayfasındadır.</b>
         </p>
       </div>
 
