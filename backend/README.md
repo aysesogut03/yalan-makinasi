@@ -1,6 +1,6 @@
 # Backend
 
-FastAPI sunucusu: 4. katman (sinyal işleme), kart testinin arayüze bağlanması ve 6. katman (veri tabanı). Genel belge: [ana README](../README.md), [ayrıntı 9. bölümde](../README.md#9-backend-ve-veri-tabanı).
+FastAPI sunucusu: soru-cevap oturumunun sinyal işlemesi (4. katmanın bir parçası; kart testininki `degerlendirme/` klasöründedir), kart testinin arayüze bağlanması ve 6. katman (veri tabanı). Genel belge: [ana README](../README.md), [ayrıntı 9. bölümde](../README.md#9-backend-ve-veri-tabanı).
 
 | Dosya | Ne yapar |
 |---|---|

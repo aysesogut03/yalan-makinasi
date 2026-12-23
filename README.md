@@ -31,7 +31,7 @@ Kişinin telefonu ◄─ kartlar ─ degerlendirme ◄────────�
 | 1 | ESP32 ve sensörler | `esp32/kart_kodu/` | Sensörleri okur, satır satır bilgisayara gönderir, kendi ekranında canlı gösterir |
 | 2 | Veri hattı | `veri_hatti/` | ESP32 satırlarını zaman damgalı kayıtlara çevirir, dosyaya yazar, canlı yayınlar |
 | 3 | Görüntü işleme | `goruntu_isleme/` | Kameradan göz kırpma, bakış, baş hareketi, mimik ve dokunma değerlerini çıkarır |
-| 4 | Sinyal işleme | `backend/analiz.py`, `backend/oturum_servisi.py` | Soru-cevap oturumunda GSR ve nabız tepkisini hesaplar |
+| 4 | Sinyal işleme (ayrı klasörü yok) | Kart testi: `degerlendirme/kart_degerlendir.py`. Soru-cevap: `backend/analiz.py`. Ortak: `degerlendirme/olcutler.py` | Hatalı atımları ayıklar, nabzı hesaplar, sorudan önceki ve sonraki değerden GSR ve nabız tepkisini çıkarır |
 | 5 | Değerlendirme (test akışı ve puanlama) | `degerlendirme/`, `backend/kart_testi/` | Kart testini yürütür, kartları puanlar, tahmini verir |
 | 6 | Veri tabanı | `backend/veritabani.py` | Testleri kaydeder ve geri verir |
 | 7 | Arayüz | `arayuz/` | Test yönetimi, canlı grafikler, sonuçlar, geçmiş |
