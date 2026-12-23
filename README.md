@@ -4,7 +4,7 @@ ESP32'ye bağlı terleme (GSR) ve nabız sensörleriyle çalışan, **saklanan k
 
 > Bu sistem yalanı değil, stres ve dikkat tepkisini ölçer. Araştırma prototipidir; tıbbi ya da adli bir araç değildir.
 
-Projenin genel belgesi budur; her katmanın klasöründe kısa bir README daha vardır. Amaç ve donanım için *Yalan Makinesi Proje Planı* ile *Yalan Makinesi Sensör Listesi*'ne bakın. Son güncelleme: 22 Aralık 2026.
+Projenin genel belgesi budur; her katmanın klasöründe kısa bir README daha vardır. Son güncelleme: 23 Aralık 2026.
 
 **İçindekiler:** [1. Ekip](#1-ekip) · [2. Katmanlar ve klasörler](#2-katmanlar-ve-klasörler) · [3. Kurulum ve çalıştırma](#3-kurulum-ve-çalıştırma) · [4. ESP32 satırları](#4-esp32-satırları-protokol-v1) · [5. Kayıt dosyaları ve canlı akış](#5-kayıt-dosyaları-ve-canlı-akış) · [6. Veri hattı](#6-veri-hattı) · [7. Kart testi](#7-kart-testi) · [8. Sensör kontrol araçları](#8-sensör-kontrol-araçları) · [9. Backend ve veri tabanı](#9-backend-ve-veri-tabanı) · [10. Görüntü işleme](#10-görüntü-işleme) · [11. Arayüz](#11-arayüz) · [12. Güvenlik ve kişisel veri](#12-güvenlik-ve-kişisel-veri) · [13. Sonuçlar ve sınırlar](#13-sonuçlar-ve-sınırlar) · [14. Açık konular](#14-açık-konular)
 
@@ -23,7 +23,7 @@ Projenin genel belgesi budur; her katmanın klasöründe kısa bir README daha v
 Sensörler ─► ESP32 ─(USB)─► veri_hatti ─┬─► kayıt dosyaları ─┐
                                         └─► canlı akış ──────┤
 Kamera ─► goruntu_isleme ────────────────────────────────────┼─► backend ─► arayuz
-Kişinin telefonu ◄─ kartlar ─ kart_testi ◄───────────────────┘      └────► veri tabanı
+Kişinin telefonu ◄─ kartlar ─ degerlendirme ◄────────────────┘      └────► veri tabanı
 ```
 
 | # | Katman | Klasör | Ne yapar |
@@ -31,8 +31,8 @@ Kişinin telefonu ◄─ kartlar ─ kart_testi ◄─────────�
 | 1 | ESP32 ve sensörler | `esp32/kart_kodu/` | Sensörleri okur, satır satır bilgisayara gönderir, kendi ekranında canlı gösterir |
 | 2 | Veri hattı | `veri_hatti/` | ESP32 satırlarını zaman damgalı kayıtlara çevirir, dosyaya yazar, canlı yayınlar |
 | 3 | Görüntü işleme | `goruntu_isleme/` | Kameradan göz kırpma, bakış, baş hareketi, mimik ve dokunma değerlerini çıkarır |
-| 4 | Sinyal işleme | `backend/analiz.py` | Soru-cevap oturumunda GSR ve nabız tepkisini hesaplar |
-| 5 | Test akışı ve puanlama | `kart_testi/`, `backend/kart_testi_akisi.py` | Kart testini yürütür, kartları puanlar, tahmini verir |
+| 4 | Sinyal işleme | `backend/analiz.py`, `backend/oturum_servisi.py` | Soru-cevap oturumunda GSR ve nabız tepkisini hesaplar |
+| 5 | Değerlendirme (test akışı ve puanlama) | `degerlendirme/`, `backend/kart_testi/` | Kart testini yürütür, kartları puanlar, tahmini verir |
 | 6 | Veri tabanı | `backend/veritabani.py` | Testleri kaydeder ve geri verir |
 | 7 | Arayüz | `arayuz/` | Test yönetimi, canlı grafikler, sonuçlar, geçmiş |
 
@@ -45,26 +45,36 @@ yalanmakinesi/
 │   ├── simulator/         sahte ESP32 (donanım yokken)
 │   ├── sozlesme/          diğer katmanlara verilen kayıt tipleri ve kurallar
 │   └── tests/
-├── kart_testi/
-│   ├── akis.py            testin adımları; arayüzsüz (terminalden) kart testi
+├── degerlendirme/
+│   ├── akis.py            arayüzsüz (terminalden) kart testi
+│   ├── kartlar.py         kartlar ve gösterim sırası
 │   ├── kart_degerlendir.py  puanlama ve tahmin (tek hesap yeri)
 │   ├── ekran.py, ekran.html  kartları kişinin telefonunda gösteren sayfa
+│   ├── model/             ağırlıkların açık veri setlerinden nasıl çıkarıldığı
 │   ├── olcutler.py        nabız, GSR ve veri akışı kalite ölçütleri
+│   ├── kayit_dosyalari.py, okuyucu_sureci.py   test dosyaları, veri hattını açıp kapatma
 │   ├── nefes_testi.py, gsr_tepki_testi.py, __main__.py   sensör kontrol araçları (8. bölüm)
 │   └── tests/
 ├── goruntu_isleme/        kamera sunucusu, yüz analizi, telefon kamerası
-├── backend/               FastAPI sunucusu, analiz, veri tabanı
+├── backend/
+│   ├── main.py            başlangıç: parçaları oluşturur ve bağlar
+│   ├── uygulama.py, uclar/   sunucu, giriş denetimi ve REST/websocket uçları
+│   ├── kart_testi/        arayüzdeki kart testinin akışı
+│   ├── oturum_servisi.py, analiz.py   soru-cevap oturumu ve analizi
+│   ├── veritabani.py      tablolar
+│   └── tests/
 └── arayuz/                React + TypeScript + Vite
 ```
 
 **Kurallar**
 
-1. **Veri yukarı akar, komutlar aşağı iner.** Veri hattı, kayıtlarını kimin kullandığını bilmez.
-2. **Katmanlar kayıt biçimine bağlanır**, birbirinin iç koduna değil (`veri_hatti/sozlesme/`, 4. ve 5. bölüm). Bir katmanın içi değişince diğerleri bozulmaz.
-3. **Bağımlılıklar dışarıdan verilir.** Parçaları oluşturup bağlayan tek yer başlangıç dosyalarıdır (`__main__.py`).
-4. **Ortak saat.** Herkes zamanı bilgisayar saatiyle, Unix saniyesi olarak yazar (`time.time()`). Kart anı, sensör ve kamera ancak böyle eşleşir.
-5. **Test kayıtları kişisel veridir**, git'e yüklenmez (12. bölüm).
-6. Klasör adlarında tire yerine alt çizgi kullanılır (Python tireli klasörü içe aktaramaz).
+1. **Veri tek yöne akar:** ESP32 yalnız gönderir, bilgisayar ona bir şey yazmaz. Veri hattı, kayıtlarını kimin kullandığını bilmez.
+2. **Katmanlar kayıt biçimine bağlanır**, birbirinin iç koduna değil (`veri_hatti/sozlesme/`, 4. ve 5. bölüm). Bir katmanın içi değişince diğerleri bozulmaz. İki istisna hesabın iki kez yazılmaması içindir: backend, değerlendirme katmanının fonksiyonlarını doğrudan çağırır; ağırlıkları çıkaran `degerlendirme/model/` de tepki formülünü `backend/analiz.py`'den alır (yalnız elle çalıştırılır, testte kullanılmaz).
+3. **Bağımlılıklar dışarıdan verilir.** Parçaları oluşturup bağlayan tek yer başlangıç dosyalarıdır (`__main__.py`, `backend/main.py`). Testler aynı yerden sahte parça verir.
+4. **Bir kural tek yerde yazılır.** Nabız temizleme ve sensör sınırları `degerlendirme/olcutler.py`'dedir; backend oradan alır.
+5. **Ortak saat.** Herkes zamanı bilgisayar saatiyle, Unix saniyesi olarak yazar (`time.time()`). Kart anı, sensör ve kamera ancak böyle eşleşir.
+6. **Test kayıtları kişisel veridir**, git'e yüklenmez (12. bölüm).
+7. Klasör adlarında tire yerine alt çizgi kullanılır (Python tireli klasörü içe aktaramaz).
 
 ## 3. Kurulum ve çalıştırma
 
@@ -111,9 +121,10 @@ Arayüz: http://localhost:5173, ilk giriş `admin / 123` (Ayarlar'dan değiştir
 ### Testler
 
 ```
-cd veri_hatti && .venv/bin/python -m unittest                                    # veri hattı
-veri_hatti/.venv/bin/python -m unittest discover -s kart_testi -t .              # kart testi (proje kökünden)
-cd arayuz && npm run build                                                       # arayüz tip denetimi ve derleme
+(cd veri_hatti && .venv/bin/python -m unittest)                                  # veri hattı
+veri_hatti/.venv/bin/python -m unittest discover -s degerlendirme -t .              # değerlendirme (proje kökünden)
+backend/.venv/bin/python -m unittest discover -s backend -t backend                 # backend (proje kökünden)
+(cd arayuz && npm run build)                                                     # arayüz tip denetimi ve derleme
 ```
 
 ## 4. ESP32 satırları (protokol v1)
@@ -141,8 +152,6 @@ Donanım: ESP32, ILI9341 ekran, Grove GSR (GPIO 34), Grove kulak klipsi (GPIO 27
 |---|---|
 | `NABIZ_YOK` / `NABIZ_GELDI` | 2,5 sn'dir atım yok / atımlar yeniden geliyor |
 | `GSR_ACIK` / `GSR_GELDI` | GSR elektrotu parmakta değil / yeniden takılı |
-
-**Bilgisayardan ESP32'ye** şu satırlar tanımlıdır: `D,satır,metin` (ekran yazısı), `G,skor` (görüntü skoru), `R,skor` (sonuç). Backend bunları gönderir (`backend/kart.py`) ama karttaki kod okumaz; ölçümü etkilemezler.
 
 ## 5. Kayıt dosyaları ve canlı akış
 
@@ -242,14 +251,14 @@ Düzen, modelin çıkarıldığı laboratuvar deneyleriyle aynıdır. Tampon kar
 1. Arayüzde **Kart Testi** açılır; kişi kodu (K1, K2…) ve ayarlar gelir, "Hazır mı?" kutusu sensörleri gösterir.
 2. Kişinin telefonu QR kodu okutur ve Başla'ya basar.
 3. Test sürerken "Bu kart bozuldu" (ses, öksürük, kıpırdama) o kartı hesaptan çıkarır.
-4. Telefon koparsa test bekler ve aynı karttan sürer.
-5. Bitişte bozulan kartlar sorulur, tahmin gösterilir. Kişinin gerçek kartı **ondan sonra** girilir.
+4. Telefon koparsa test bekler; geri gelince 10 sn sakinleşmeden sonra aynı karttan sürer.
+5. Bitişte bozulan kartlar sorulur, tahmin gösterilir. Kişinin gerçek kartı **ondan sonra** girilir. Sonuç açılmadan sistem kapatılırsa test yine değerlendirilip kaydedilir (Windows'ta yalnız ölçümler kalır; sonuç aşağıdaki terminal komutuyla alınır).
 
 **Kart anı**, komutun gönderildiği değil kartın telefonda çizildiği andır; sayfa saat farkını düzelterek geri bildirir. Seri portu tek program açabildiği için arayüzdeki test, çalışan okuyucunun kaydını kullanır.
 
 ### Tahmin nasıl hesaplanır
 
-Hesap tek yerdedir: `kart_testi/kart_degerlendir.py`. Backend onu çağırır, bu yüzden arayüz ve terminal aynı skoru verir. `backend/analiz.py` soru-cevap oturumlarına aittir, kart testinde kullanılmaz.
+Hesap tek yerdedir: `degerlendirme/kart_degerlendir.py`. Backend onu çağırır, bu yüzden arayüz ve terminal aynı skoru verir. `backend/analiz.py` soru-cevap oturumlarına aittir, kart testinde kullanılmaz.
 
 | Sinyal | Önce | Sonra | Tepki |
 |---|---|---|---|
@@ -281,8 +290,8 @@ Her test `backend/kart_testleri/<tarih_saat>/` klasörüne yazılır: 5. bölüm
 Proje kökünden, sistem kapalıyken:
 
 ```
-veri_hatti/.venv/bin/python -m kart_testi.akis --adres /dev/cu.usbserial-0001 --ekran
-veri_hatti/.venv/bin/python -m kart_testi.kart_degerlendir [KLASÖR] --gizli "kupa 5"
+veri_hatti/.venv/bin/python -m degerlendirme.akis --adres /dev/cu.usbserial-0001 --ekran
+veri_hatti/.venv/bin/python -m degerlendirme.kart_degerlendir [KLASÖR] --gizli "kupa 5"
 ```
 
 Windows'ta `veri_hatti\.venv\Scripts\python` yazılır.
@@ -293,15 +302,15 @@ Proje kökünden, sistem kapalıyken çalıştırılır (`python` = `veri_hatti/
 
 | Araç | Ne sorar | Komut |
 |---|---|---|
-| Kalite raporu | Kayıt temiz mi? (2–3 dk kıpırdamadan) | `python -m kart_testi [KLASÖR] [--bas 60 --sure 120]` |
-| Nefes testi | Kulak klipsi nabız değişimini yakalıyor mu? | `python -m kart_testi.nefes_testi --adres PORT --ekran` |
-| GSR tepki testi | GSR bu kişide tepki veriyor mu? | `python -m kart_testi.gsr_tepki_testi --adres PORT --ekran` |
+| Kalite raporu | Kayıt temiz mi? (2–3 dk kıpırdamadan) | `python -m degerlendirme [KLASÖR] [--bas 60 --sure 120]` |
+| Nefes testi | Kulak klipsi nabız değişimini yakalıyor mu? | `python -m degerlendirme.nefes_testi --adres PORT --ekran` |
+| GSR tepki testi | GSR bu kişide tepki veriyor mu? | `python -m degerlendirme.gsr_tepki_testi --adres PORT --ekran` |
 
 Nefes ve GSR testleri `--degerlendir KLASÖR` ile kayıt almadan yeniden değerlendirilir.
 
 ## 9. Backend ve veri tabanı
 
-FastAPI sunucusu (`backend/main.py`). Uçların listesi sistem açıkken http://localhost:8000/docs adresindedir.
+FastAPI sunucusu (`backend/main.py`); dosyaları [backend/README.md](backend/README.md) anlatır. Uçların listesi sistem açıkken http://localhost:8000/docs adresindedir.
 
 ### Veri tabanı bağlantısı
 
@@ -331,7 +340,7 @@ Yerel SQLite kayıtlarını ortağa eklemek için (`backend` klasöründen; var 
 
 ### Soru-cevap oturumu
 
-Kart testinden ayrı bir akıştır (Yeni Oturum → Canlı Ölçüm). Kalibrasyon yalnız sinyal temizken sayar; uzun kesilmede baştan başlar. Her sorunun skoru, sakin hâle göre `0,55 × GSR z + 0,25 × nabız z + 0,20 × görüntü z`'dir (Ayarlar'dan değişir). Ölçülemeyen sinyal çıkarılır, kalan ağırlıklar yeniden ölçeklenir. Görüntü tek başına karar vermez.
+Kart testinden ayrı bir akıştır (Yeni Oturum → Canlı Ölçüm). Kalibrasyon yalnız sinyal temizken sayar; uzun kesilmede baştan başlar. Her sorunun skoru, sakin hâle göre `0,55 × GSR z + 0,25 × nabız z + 0,20 × görüntü z`'dir (Ayarlar'dan değişir). Ölçülemeyen sinyal çıkarılır, kalan ağırlıklar yeniden ölçeklenir. Görüntü tek başına karar vermez. Bu akış nabzın **yükselmesini** tepki sayar; kart testi ise **düşmesini**, çünkü veri setlerinde bilgi saklayanın nabzı düşüyordu. Bu yüzden iki akışın skorları karşılaştırılmaz.
 
 Sorusuz yarım oturumlar: `.venv/bin/python yarim_oturumlar.py` listeler, `--sil` siler.
 
@@ -411,7 +420,7 @@ Kodda `src/pages` sayfaları, `src/components` parçaları, `src/services` backe
 
 ### Hazır veri setleri
 
-Pencereler, ağırlıklar ve eşikler herkese açık saklanan bilgi deneylerinden alındı (OSF: gdfqa, mgbck, xm926). 5 kartta şansla doğru bulma %20, ortalama sıra 3'tür.
+Pencereler, ağırlıklar ve eşikler herkese açık saklanan bilgi deneylerinden alındı (OSF: gdfqa, mgbck, xm926). Eğitim kodu `degerlendirme/model/` klasöründedir; veri setleri lisansları izin vermediği için git'te yoktur ([nasıl yeniden üretilir](degerlendirme/README.md#model)). 5 kartta şansla doğru bulma %20, ortalama sıra 3'tür.
 
 | Tur | Doğru bulma | Gizli kartın ortalama sırası | Kişi |
 |---|---|---|---|
@@ -444,7 +453,7 @@ Gerçek kartı bilinen 14 test (11'i 5 tur, 3'ü 3 tur):
 ## 14. Açık konular
 
 - Aynı koşulda (5 tur, serin ve sessiz ortam, içinden "hayır") daha çok kişiyle test.
-- ESP32 ekranı: görüntü 90° sola döndürüldü, yerleşim ise yatay (320×240) çizilmiş. Dik ekranda sağ taraf kesilir; yerleşim yeniden çizilmeli ya da `setRotation(3)`'e dönülmeli.
 - Kaş hareketinin göz kırpmadan ayrılması; görüntünün gizli kartı ayırıp ayırmadığının ölçülmesi.
 - Görüntü işleme için otomatik test yok.
-- Windows'ta terminal araçlarının (`kart_testi/`) okuyucuyu düzgün kapattığı gerçek kartla denenmedi.
+- Soru-cevap oturumunun ağırlıkları ve nabız yönü veri setleriyle sınanmadı; kart testindeki bulguya göre nabız yönü ters olabilir.
+- Windows'ta terminal araçlarının (`degerlendirme/`) okuyucuyu düzgün kapattığı gerçek kartla denenmedi.

@@ -57,7 +57,7 @@ export const Participants: React.FC<ParticipantsProps> = ({ onGoToMeasure }) => 
   const fetchKatilimcilar = () => {
     setLoading(true);
     participantService
-      .getAll()
+      .getParticipants()
       .then((data) => {
         setKatilimcilar(data);
         setLoading(false);

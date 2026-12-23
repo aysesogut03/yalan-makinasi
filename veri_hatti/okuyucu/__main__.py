@@ -20,7 +20,7 @@
 #   (ör. Arduino IDE'nin Seri Monitörü) ya da bağlantı koparsa okuyucu kapanmaz: birkaç saniyede
 #   bir yeniden dener ve durumu kayitlar/baglanti.json'a yazar (backend bunu Ayarlar ve Canlı
 #   Ölçüm'de gösterir). Bu seçenek olmadan eskisi gibi bağlanamayınca ya da bağlantı kopunca çıkar.
-#   Windows'ta başka bir program (ör. kart_testi/akis.py) okuyucuyu CTRL_BREAK ile durdurur;
+#   Windows'ta başka bir program (ör. degerlendirme/akis.py) okuyucuyu CTRL_BREAK ile durdurur;
 #   okuyucu bunu Ctrl+C gibi karşılar, kaydı düzgün kapatır ve portu bırakır.
 
 import argparse
@@ -63,11 +63,11 @@ def _argumanlari_oku(argv: list[str] | None) -> argparse.Namespace:
     return komut_satiri.parse_args(argv)
 
 
-def _canli_yayin(kapi: int, komut_alici=None):
+def _canli_yayin(kapi: int):
     try:
         from .dagitim.websocket_alici import WebSocketAlici
 
-        return WebSocketAlici(port=kapi, komut_alici=komut_alici)
+        return WebSocketAlici(port=kapi)
     except (ImportError, RuntimeError) as hata:
         print(f"Arayüze canlı yayın açılamadı, kayıt yine de sürüyor: {hata}", file=sys.stderr)
         return None
@@ -75,17 +75,6 @@ def _canli_yayin(kapi: int, komut_alici=None):
 
 YENIDEN_DENEME_SN = 3
 PYTHON_KOMUTU = "python" if os.name == "nt" else "python3"
-
-
-class _KomutYonlendirici:
-    """Backend'den gelen komutları (G, R, D) o anki bağlantıya iletir; bağlantı yoksa atar."""
-
-    def __init__(self) -> None:
-        self.kaynak = None
-
-    def yaz(self, satir: str) -> bool:
-        kaynak = self.kaynak
-        return kaynak.yaz(satir) if kaynak is not None else False
 
 
 class _KaliciAlici:
@@ -173,11 +162,10 @@ def main(argv: list[str] | None = None) -> int:
     argumanlar = _argumanlari_oku(argv)
     saat = BilgisayarSaati()
     kayit_klasoru = Path(argumanlar.kayit_klasoru)
-    yonlendirici = _KomutYonlendirici()
 
     # Canlı yayın, kart bağlanmasa da hemen açılır (başlatıcı bu kapıyı bekler) ve
-    # yeniden bağlanmalar boyunca açık kalır. Backend ESP32 ekranına komut (G, R) da gönderir.
-    canli = None if argumanlar.canli_yok else _canli_yayin(argumanlar.canli_kapi, komut_alici=yonlendirici.yaz)
+    # yeniden bağlanmalar boyunca açık kalır.
+    canli = None if argumanlar.canli_yok else _canli_yayin(argumanlar.canli_kapi)
     if canli is not None:
         print(f"Arayüze canlı yayın: ws://127.0.0.1:{argumanlar.canli_kapi}")
 
@@ -187,7 +175,6 @@ def main(argv: list[str] | None = None) -> int:
             kaynak = _baglan(argumanlar, kayit_klasoru)
             if kaynak is None:
                 return 1
-            yonlendirici.kaynak = kaynak
             if durum:
                 durum_yaz(kayit_klasoru, bagli=True, adres=argumanlar.adres, hata=None, portlar=seri_portlar())
             kaydedici = OturumKaydedici(
@@ -207,10 +194,7 @@ def main(argv: list[str] | None = None) -> int:
             )
             print(f"Bağlandı: {argumanlar.adres}")
             print(f"Kayıt klasörü: {kaydedici.klasor}  (durdurmak için Ctrl+C)")
-            try:
-                hat.calistir()
-            finally:
-                yonlendirici.kaynak = None
+            hat.calistir()
             if not argumanlar.yeniden_dene:
                 print("Bağlantı kapandı.")
                 print(f"Kayıt tamamlandı: {kaydedici.klasor}")

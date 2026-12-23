@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { AlertTriangle, Spade } from 'lucide-react';
 import { KartTestiSonucu } from './KartTestiSonucu';
-import { Grafikler } from '../pages/KartTesti';
+import { Grafikler } from './KartTestiGrafikleri';
 import { hataMetni, kartTestiService } from '../services/kartTesti';
 import type { KartSinyali, KartTestiSonucu as Sonuc, KayitliKartTesti } from '../services/kartTesti';
 
@@ -39,7 +39,7 @@ export const KartTestiOzeti: React.FC<{ acilacakId?: string | null }> = ({ acila
       setSonuc(d.sonuc ?? null);
       const s = await kartTestiService.sinyal(id).catch(() => null);
       setSinyal(s);
-      if (s) setSonuc(await kartTestiService.degerlendir(id, d.gizli_kart).catch(() => d.sonuc ?? null));
+      if (s && d.durum === 'bitti') setSonuc(await kartTestiService.degerlendir(id, d.gizli_kart).catch(() => d.sonuc ?? null));
     } catch {
       setHata('Kart testi alınamadı.');
     } finally {

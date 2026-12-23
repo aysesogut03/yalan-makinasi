@@ -34,7 +34,7 @@ def _sutunlar(db, tablo: str) -> set[str]:
 
 def _ekle(db, tablo: str, satir: dict, hedef: set[str], kimlik_don: bool = False):
     alanlar = {k: v for k, v in satir.items() if k in hedef and k != "id"}
-    sql = (f"INSERT INTO {vt._k(tablo)} ({', '.join(alanlar)}) VALUES ({', '.join('?' * len(alanlar))})"
+    sql = (f"INSERT INTO {vt.kart_tablosu(tablo)} ({', '.join(alanlar)}) VALUES ({', '.join('?' * len(alanlar))})"
            + (" RETURNING id" if kimlik_don else ""))
     imlec = db.calistir(sql, tuple(alanlar.values()))
     return imlec.fetchone()["id"] if kimlik_don else None
@@ -60,7 +60,7 @@ def main() -> int:
         with vt.baglan(kart=True) as db:
             hedef = {t: _sutunlar(db, t) for t in ("kart_testleri", *TABLOLAR)}
             for test in testler:
-                if db.deger(f"SELECT id FROM {vt._k('kart_testleri')} WHERE kayit_id = ?", (test["kayit_id"],)):
+                if db.deger(f"SELECT id FROM {vt.kart_tablosu('kart_testleri')} WHERE kayit_id = ?", (test["kayit_id"],)):
                     atlanan += 1
                     print(f"  atlandı (zaten var): {test['kisi_kodu']} {test['kayit_id']}")
                     continue
@@ -72,7 +72,7 @@ def main() -> int:
                         continue
                     sutun = [k for k in satirlar[0] if k in hedef[tablo] and k != "id"]
                     # Tek seferde gönderilir: uzak sunucuya satır başına gidiş-dönüş olmasın
-                    db.toplu_calistir(f"INSERT INTO {vt._k(tablo)} ({', '.join(sutun)}) VALUES ({', '.join('?' * len(sutun))})",
+                    db.toplu_calistir(f"INSERT INTO {vt.kart_tablosu(tablo)} ({', '.join(sutun)}) VALUES ({', '.join('?' * len(sutun))})",
                                       [tuple(s[k] for k in sutun) for s in satirlar])
                 eklenen += 1
                 print(f"  eklendi: {test['kisi_kodu']} {test['kayit_id']} ({test['durum']})")

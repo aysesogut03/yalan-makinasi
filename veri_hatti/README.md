@@ -1,6 +1,6 @@
 # Veri hattı
 
-2. katman. ESP32'den gelen satırları zaman damgalı kayıtlara çevirir, dosyaya yazar ve canlı yayınlar. Puanlama, tahmin ve model burada **yoktur**; onlar [kart_testi/](../kart_testi/README.md) klasöründedir. Genel belge: [ana README](../README.md), [ayrıntı 4., 5. ve 6. bölümlerde](../README.md#6-veri-hattı).
+2. katman. ESP32'den gelen satırları zaman damgalı kayıtlara çevirir, dosyaya yazar ve canlı yayınlar. Puanlama, tahmin ve model burada **yoktur**; onlar [degerlendirme/](../degerlendirme/README.md) klasöründedir. Genel belge: [ana README](../README.md), [ayrıntı 4., 5. ve 6. bölümlerde](../README.md#6-veri-hattı).
 
 | Klasör | Ne yapar |
 |---|---|

@@ -55,10 +55,6 @@ export const participantService = {
     const response = await api.get('/katilimcilar');
     return response.data;
   },
-  getAll: async () => {
-    const response = await api.get('/katilimcilar');
-    return response.data;
-  },
   create: async (data: { ad: string; soyad: string; yas?: number; cinsiyet?: string; notlar?: string }) => {
     const response = await api.post('/katilimcilar', data);
     return response.data;
@@ -98,20 +94,6 @@ export const sessionService = {
     katilimci_id: number;
     test_adi?: string;
     notlar?: string;
-    ortalama_bpm?: number;
-    ortalama_gsr?: number;
-    yalan_skoru?: number;
-  }) => {
-    const response = await api.post('/oturumlar', data);
-    return response.data;
-  },
-  saveSession: async (data: {
-    katilimci_id: number;
-    test_adi?: string;
-    notlar?: string;
-    ortalama_bpm?: number;
-    ortalama_gsr?: number;
-    yalan_skoru?: number;
   }) => {
     const response = await api.post('/oturumlar', data);
     return response.data;

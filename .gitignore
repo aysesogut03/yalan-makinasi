@@ -6,7 +6,7 @@ node_modules/
 esp32/*/build/
 backend/oturumlar.json
 
-backend/yalan_makinesi.db
+backend/*.db*
 backend/.env
 backend/.gizli_anahtar
 .env
@@ -20,7 +20,8 @@ backend/kart_testleri/
 # baslat.py: önceki çalıştırmanın süreç numaraları
 .baslat.pid
 
-# Word belgeleri: sunum notu (kişisel test sonuçları) ve Word geçici dosyaları
+# Word belgeleri: proje raporu ve sunum notu yalnız yereldedir; Word geçici dosyaları
+Yalan_Makinesi_Proje_Raporu*.docx
 sunum_notu.docx
 ~$*
 

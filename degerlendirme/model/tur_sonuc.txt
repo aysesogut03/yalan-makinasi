@@ -1,0 +1,28 @@
+
+GSR+nabız (model)  (5 kart, şans %20, rastgele sıra ortalaması 3,0)
+ tur  kişi  bulma  gizli kartın ort. sırası  boş testte ŞÜPHELİ+  boş testte YALAN
+  1    146   % 41     2.17                    % 74                 % 47
+  2    146   % 50     1.95                    % 67                 % 29
+  3    127   % 56     1.79                    % 60                 % 16
+  4     81   % 57     1.74                    % 51                 %  8
+  5     74   % 62     1.63                    % 44                 %  3
+  6     74   % 66     1.56                    % 35                 %  2
+  8     74   % 71     1.45                    % 23                 %  0
+
+sadece GSR  (5 kart, şans %20, rastgele sıra ortalaması 3,0)
+ tur  kişi  bulma  gizli kartın ort. sırası  boş testte ŞÜPHELİ+  boş testte YALAN
+  1    146   % 32     2.55                    % 63                 % 46
+  2    146   % 36     2.41                    % 66                 % 48
+  3    127   % 38     2.34                    % 68                 % 47
+  4     81   % 41     2.26                    % 62                 % 38
+  5     74   % 42     2.22                    % 63                 % 24
+  6     74   % 44     2.16                    % 64                 % 13
+  8     74   % 45     2.10                    % 57                 %  5
+
+Kaç kişi gerekir? (n kişide 'şanstan iyi' diyebilmek için gereken en az bulma; p<0,05) ve bulma oranı p iken bunu görme olasılığı
+   3 kişi: en az 3 bulmalı | p=%50 → %12, p=%60 → %22, p=%70 → %34
+   5 kişi: en az 4 bulmalı | p=%50 → %19, p=%60 → %34, p=%70 → %53
+   8 kişi: en az 5 bulmalı | p=%50 → %36, p=%60 → %59, p=%70 → %81
+  10 kişi: en az 5 bulmalı | p=%50 → %62, p=%60 → %83, p=%70 → %95
+  15 kişi: en az 7 bulmalı | p=%50 → %70, p=%60 → %90, p=%70 → %98
+  20 kişi: en az 8 bulmalı | p=%50 → %87, p=%60 → %98, p=%70 → %100

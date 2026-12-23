@@ -43,6 +43,9 @@ import math
 import statistics as st
 from pathlib import Path
 
+import yollar  # noqa: F401  (degerlendirme katmanını bulur)
+from degerlendirme.olcutler import ELEKTROT_YOK_MV, temiz_araliklar
+
 # --- Pencereler (saniye) ---
 GSR_ONCE = (-2.0, 0.0)
 GSR_SONRA = (1.0, 6.0)
@@ -51,12 +54,9 @@ NABIZ_SONRA = (1.0, 8.0)
 MIN_DINLENME_SN = 30.0
 MIN_SORU_ARALIGI_SN = 12.0
 
-# --- Sinyal kuralları ---
+# --- Sinyal kuralları (atım temizleme ve elektrot sınırı: degerlendirme/olcutler.py) ---
 OLCUM_HZ = 50
-ELEKTROT_YOK_MV = 1900       # Bunun üstü: GSR elektrotları parmakta değil (açık devre ~1955 mV)
 MIN_DOLULUK = 0.6            # Pencerede beklenen örneklerin en az bu kadarı olmalı
-ATIM_MIN_SN, ATIM_MAX_SN = 0.33, 1.5   # 40-180 BPM
-ATIM_SAPMA = 0.30            # Komşu atımların ortancasından %30'dan fazla sapan aralık atılır
 
 # --- Karar kuralları ---
 AGIRLIKLAR = {"gsr": 0.55, "nabiz": 0.25, "goruntu": 0.20}
@@ -124,14 +124,7 @@ def _aralik(ts, vs, a, b):
 def temiz_nabiz(atimlar):
     """Atım zamanlarından (zaman, BPM) dizisi. Kişinin ritmine uymayan aralıklar
     (çift sayılan ya da kaçırılan atımlar, parmak oynaması) atılır."""
-    aralik = [(b, b - a) for a, b in zip(atimlar, atimlar[1:]) if ATIM_MIN_SN <= b - a <= ATIM_MAX_SN]
-    temiz = []
-    for i, (t, d) in enumerate(aralik):
-        komsular = [x for _, x in aralik[max(0, i - 3): i + 4]]
-        orta = st.median(komsular)
-        if abs(d - orta) <= ATIM_SAPMA * orta:
-            temiz.append((t, 60.0 / d))
-    return temiz
+    return [(atimlar[i + 1], 60.0 / d) for i, d in temiz_araliklar(atimlar)]
 
 
 def gsr_tepkisi(gsr_t, gsr_v, t):

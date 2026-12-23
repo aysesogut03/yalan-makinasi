@@ -251,12 +251,9 @@ SORU_ANALIZ_ALANLARI = {"gsr_tepki", "nabiz_tepki", "skor", "tepki_var", "karar"
 KART_SEMASI = "kart_testi"
 
 
-def _k(tablo: str) -> str:
+def kart_tablosu(tablo: str) -> str:
     """Kart testi tablosunun tam adı: PostgreSQL'de kart_testi şemasında, SQLite'ta düz ad."""
     return f"{KART_SEMASI}.{tablo}" if postgres_mi() else tablo
-
-
-
 
 
 def veritabani_adresi() -> str | None:
@@ -351,8 +348,8 @@ def kapat() -> None:
 
 
 @contextmanager
-def baglan(kart: bool = False):
-    """DATABASE_URL varsa PostgreSQL, yoksa SQLite. (kart: yalnız okunurluk için; tablo adları _k ile.)"""
+def baglan():
+    """DATABASE_URL varsa PostgreSQL, yoksa SQLite."""
     if postgres_mi():
         # Havuzdan alınan bağlantı blok bitince commit edilir (hata olursa rollback) ve
         # havuza geri döner.
@@ -394,7 +391,7 @@ def kur() -> None:
             # Supabase'in web API'si tablolara ancak izin (policy) varsa erişir; RLS açık, izin yok.
             # Backend tablo sahibi (postgres) olarak doğrudan bağlandığı için RLS'den etkilenmez.
             for tablo in ("katilimcilar", "oturumlar", "sorular", "goruntu_olcumleri", "oturum_sinyalleri", "veri_seti",
-                          *(_k(t) for t in ("kart_testleri", "kart_gosterimleri", "kart_olaylari", "kart_sonuclari"))):
+                          *(kart_tablosu(t) for t in ("kart_testleri", "kart_gosterimleri", "kart_olaylari", "kart_sonuclari"))):
                 db.calistir(f"ALTER TABLE {tablo} ENABLE ROW LEVEL SECURITY")
         # Sonradan eklenen sütunlar: eski veri tabanlarında tablo var ama sütun yok
         for sema_adi, tablo, sutun, tur in (("public", "oturumlar", "kalibrasyon_bas", ondalik),
@@ -619,9 +616,9 @@ def _kart_testi_coz(satir: dict | None) -> dict | None:
 
 
 def kart_testi_baslat(kayit_id: str, kisi_kodu: str, ayar: dict) -> dict:
-    with baglan(kart=True) as db:
+    with baglan() as db:
         db.calistir(
-            f"INSERT INTO {_k('kart_testleri')} (kayit_id, kisi_kodu, baslangic, mod, cevap, kartlar, tur_sayisi, "
+            f"INSERT INTO {kart_tablosu('kart_testleri')} (kayit_id, kisi_kodu, baslangic, mod, cevap, kartlar, tur_sayisi, "
             "aralik_sn, kart_suresi_sn, mola_sn, kalibrasyon_sn) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (kayit_id, kisi_kodu, time.time(), ayar["mod"], ayar["cevap"], json.dumps(ayar["kartlar"], ensure_ascii=False),
              ayar["tur_sayisi"], ayar["aralik_sn"], ayar["kart_suresi_sn"], ayar["mola_sn"], ayar["kalibrasyon_sn"]),
@@ -634,24 +631,24 @@ def kart_testi_kaydet(kayit_id: str, *, durum: str, on_kontrol: dict | None, ekr
                       sonuc: dict | None) -> dict | None:
     """Testin sonunu tek işlemde yazar: test satırı, gösterimler, olaylar ve (varsa) sonuç.
     Yeniden çağrılırsa (ör. yeniden değerlendirme) gösterim ve olaylar yenileriyle değiştirilir."""
-    with baglan(kart=True) as db:
-        test_id = db.deger(f"SELECT id FROM {_k('kart_testleri')} WHERE kayit_id = ?", (kayit_id,))
+    with baglan() as db:
+        test_id = db.deger(f"SELECT id FROM {kart_tablosu('kart_testleri')} WHERE kayit_id = ?", (kayit_id,))
         if test_id is None:
             return None
         db.calistir(
-            f"UPDATE {_k('kart_testleri')} SET durum = ?, bitis = COALESCE(bitis, ?), on_kontrol = ?, ekran = ?, gizli_kart = ? "
+            f"UPDATE {kart_tablosu('kart_testleri')} SET durum = ?, bitis = COALESCE(bitis, ?), on_kontrol = ?, ekran = ?, gizli_kart = ? "
             "WHERE id = ?",
             (durum, time.time(), json.dumps(on_kontrol, ensure_ascii=False) if on_kontrol is not None else None,
              json.dumps(ekran, ensure_ascii=False) if ekran is not None else None, gizli_kart, test_id),
         )
-        db.calistir(f"DELETE FROM {_k('kart_gosterimleri')} WHERE test_id = ?", (test_id,))
+        db.calistir(f"DELETE FROM {kart_tablosu('kart_gosterimleri')} WHERE test_id = ?", (test_id,))
         db.toplu_calistir(
-            f"INSERT INTO {_k('kart_gosterimleri')} (test_id, no, t, sira, tur, kart, tampon, iptal, gecikme_ms, "
+            f"INSERT INTO {kart_tablosu('kart_gosterimleri')} (test_id, no, t, sira, tur, kart, tampon, iptal, gecikme_ms, "
             "belirsizlik_ms, gsr_tepki, nabiz_tepki) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             [(test_id, g["no"], g["t"], g["sira"], g["tur"], g["kart"], g["tampon"], g["iptal"],
               g.get("gecikme_ms"), g.get("belirsizlik_ms"), g.get("gsr_tepki"), g.get("nabiz_tepki")) for g in gosterimler])
-        db.calistir(f"DELETE FROM {_k('kart_olaylari')} WHERE test_id = ?", (test_id,))
-        db.toplu_calistir(f"INSERT INTO {_k('kart_olaylari')} (test_id, t, tur, ayrinti) VALUES (?, ?, ?, ?)",
+        db.calistir(f"DELETE FROM {kart_tablosu('kart_olaylari')} WHERE test_id = ?", (test_id,))
+        db.toplu_calistir(f"INSERT INTO {kart_tablosu('kart_olaylari')} (test_id, t, tur, ayrinti) VALUES (?, ?, ?, ?)",
                           [(test_id, o["t"], o["tur"], o.get("ayrinti")) for o in olaylar])
         if sonuc is not None:
             alanlar = {**sonuc, "test_id": test_id, "guncelleme": time.time(),
@@ -659,7 +656,7 @@ def kart_testi_kaydet(kayit_id: str, *, durum: str, on_kontrol: dict | None, ekr
             sutunlar = list(alanlar)
             guncelle = ", ".join(f"{s} = excluded.{s}" for s in sutunlar if s != "test_id")
             db.calistir(
-                f"INSERT INTO {_k('kart_sonuclari')} ({', '.join(sutunlar)}) VALUES ({', '.join('?' * len(sutunlar))}) "
+                f"INSERT INTO {kart_tablosu('kart_sonuclari')} ({', '.join(sutunlar)}) VALUES ({', '.join('?' * len(sutunlar))}) "
                 f"ON CONFLICT (test_id) DO UPDATE SET {guncelle}",
                 tuple(alanlar.values()),
             )
@@ -667,21 +664,21 @@ def kart_testi_kaydet(kayit_id: str, *, durum: str, on_kontrol: dict | None, ekr
 
 
 def kart_testleri_listele() -> list[dict]:
-    with baglan(kart=True) as db:
+    with baglan() as db:
         satirlar = db.hepsi(
-            f"SELECT k.*, s.tahmin, s.gizli_sira, s.dogru, s.guven FROM {_k('kart_testleri')} k "
-            f"LEFT JOIN {_k('kart_sonuclari')} s ON s.test_id = k.id ORDER BY k.baslangic")
+            f"SELECT k.*, s.tahmin, s.gizli_sira, s.dogru, s.guven FROM {kart_tablosu('kart_testleri')} k "
+            f"LEFT JOIN {kart_tablosu('kart_sonuclari')} s ON s.test_id = k.id ORDER BY k.baslangic")
     return [_kart_testi_coz(s) for s in satirlar]
 
 
 def kart_testi_getir(kayit_id: str, ayrintili: bool = False) -> dict | None:
-    with baglan(kart=True) as db:
-        test = _kart_testi_coz(db.bir(f"SELECT * FROM {_k('kart_testleri')} WHERE kayit_id = ?", (kayit_id,)))
+    with baglan() as db:
+        test = _kart_testi_coz(db.bir(f"SELECT * FROM {kart_tablosu('kart_testleri')} WHERE kayit_id = ?", (kayit_id,)))
         if test is None or not ayrintili:
             return test
-        test["gosterimler"] = db.hepsi(f"SELECT * FROM {_k('kart_gosterimleri')} WHERE test_id = ? ORDER BY no", (test["id"],))
-        test["olaylar"] = db.hepsi(f"SELECT * FROM {_k('kart_olaylari')} WHERE test_id = ? ORDER BY t", (test["id"],))
-        sonuc = db.bir(f"SELECT * FROM {_k('kart_sonuclari')} WHERE test_id = ?", (test["id"],))
+        test["gosterimler"] = db.hepsi(f"SELECT * FROM {kart_tablosu('kart_gosterimleri')} WHERE test_id = ? ORDER BY no", (test["id"],))
+        test["olaylar"] = db.hepsi(f"SELECT * FROM {kart_tablosu('kart_olaylari')} WHERE test_id = ? ORDER BY t", (test["id"],))
+        sonuc = db.bir(f"SELECT * FROM {kart_tablosu('kart_sonuclari')} WHERE test_id = ?", (test["id"],))
         for alan in _SONUC_JSON:
             if sonuc and sonuc.get(alan):
                 sonuc[alan] = json.loads(sonuc[alan])

@@ -31,7 +31,7 @@ def _zaman(deger):
         return None
 
 
-def _suz(yol: Path, bas: float, son: float) -> str | None:
+def araligi_suz(yol: Path, bas: float, son: float) -> str | None:
     """CSV'nin başlığını ve t sütunu [bas, son] aralığındaki satırlarını metin olarak döner."""
     try:
         with open(yol, "r", encoding="utf-8-sig", newline="") as f:
@@ -56,7 +56,7 @@ def paketle(klasor: Path, bas: float, son: float) -> bytes | None:
     """Oturum aralığındaki CSV'leri tek bir sıkıştırılmış pakete koyar; ölçüm yoksa None."""
     dosyalar = {}
     for ad in DOSYALAR:
-        metin = _suz(klasor / ad, bas - PAY_SN, son + PAY_SN)
+        metin = araligi_suz(klasor / ad, bas - PAY_SN, son + PAY_SN)
         if metin is not None:
             dosyalar[ad] = metin
     if dosyalar.get("olcumler.csv", "").count("\n") < 2:

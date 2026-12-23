@@ -2,19 +2,19 @@ import csv
 import json
 import time
 from collections import deque
-from pathlib import Path
 
-from analiz import ATIM_MAX_SN, ATIM_MIN_SN, ELEKTROT_YOK_MV  # bunun üstü: GSR elektrotları parmakta değil
+from yollar import KAYIT_DIZINI
 
-KAYIT_DIZINI = Path(__file__).resolve().parent.parent / "veri_hatti" / "kayitlar"
+from degerlendirme.olcutler import ATIM_MAX_SN, ATIM_MIN_SN, ATIM_SAPMA, ELEKTROT_YOK_MV
+
 BAYAT_SN = 3
 NABIZ_PENCERE_SN = 10
 NABIZ_TUTMA_SN = 6     # son geçerli nabız bu kadar süre ekranda tutulur
 NABIZ_YUMUSATMA = 0.3  # üstel ortalama katsayısı (küçük = daha sakin)
 MIN_KAYIT_BAYT = 100000
 # ESP32 veri işlemez, yalnızca gönderir; kesilmeyi burada ham akıştan buluruz. Eşik, kart kodundaki
-# NABIZ_YOK kuralıyla aynı (README.md, 4. bölüm): 2 saniyedir atım gelmediyse nabız kesik.
-NABIZ_KESIK_SN = 2.0
+# NABIZ_YOK kuralıyla aynı (README.md, 4. bölüm): 2,5 saniyedir atım gelmediyse nabız kesik.
+NABIZ_KESIK_SN = 2.5
 
 
 def sayi(deger):
@@ -49,6 +49,24 @@ def en_guncel_oturum():
     return klasorler[-1] if klasorler else None
 
 
+def canli_klasor():
+    """Veri hattının şu an yazdığı kayıt klasörü; okuyucu çalışmıyorsa None."""
+    klasor = en_guncel_oturum()
+    return klasor if klasor is not None and canli_mi(klasor) else None
+
+
+def esp32_baglanti_durumu() -> dict:
+    """Veri hattının yazdığı kayitlar/baglanti.json: kart bağlı değilse nedeni ve portlar.
+    Veri hattı bağlanamadığı sürece dosyayı 3 sn'de bir yeniler; eskiyse veri hattı kapalıdır."""
+    try:
+        d = json.loads((KAYIT_DIZINI / "baglanti.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {"hata": None, "portlar": [], "adres": None}
+    taze = time.time() - float(d.get("t") or 0) < 10
+    hata = d.get("hata") if taze and not d.get("bagli") else None
+    return {"hata": hata, "portlar": d.get("portlar") or [], "adres": d.get("adres")}
+
+
 def oturum_meta(klasor):
     try:
         with open(klasor / "oturum.json", "r", encoding="utf-8") as f:
@@ -66,7 +84,6 @@ def csv_oku(yol):
 
 
 def _atim_araliklari(zamanlar):
-    # analiz.py ve kart testiyle (kart_testi/olcutler.py) aynı sınır: 0.33-1.5 sn (40-180 bpm)
     return [b - a for a, b in zip(zamanlar, zamanlar[1:]) if ATIM_MIN_SN <= b - a <= ATIM_MAX_SN]
 
 
@@ -80,7 +97,7 @@ def nabiz_tahmini(atimlar, simdi):
     if len(aralik) < 2:
         return None
     med = sorted(aralik)[len(aralik) // 2]
-    temiz = [x for x in aralik if abs(x - med) <= 0.3 * med]
+    temiz = [x for x in aralik if abs(x - med) <= ATIM_SAPMA * med]
     if len(temiz) < 2:
         return None
     temiz.sort()
@@ -103,7 +120,9 @@ def oturum_ozeti(klasor):
     }
 
 
-class _DosyaTakipci:
+class DosyaTakipci:
+    """Büyüyen bir CSV'nin yalnızca son okumadan sonra eklenen satırlarını verir."""
+
     def __init__(self, yol):
         self.yol = yol
         self.konum = 0
@@ -134,29 +153,14 @@ class _DosyaTakipci:
 
 
 class CanliOkuyucu:
-    def __init__(self, klasor, oynat=False):
-        self.oynat = oynat
-        self._olcum = _DosyaTakipci(klasor / "olcumler.csv")
-        self._atim = _DosyaTakipci(klasor / "atimlar.csv")
-        self._bek_olcum = deque()
-        self._bek_atim = deque()
-        self._sanal_t = None
+    def __init__(self, klasor):
+        self._olcum = DosyaTakipci(klasor / "olcumler.csv")
+        self._atim = DosyaTakipci(klasor / "atimlar.csv")
         self._atimlar = deque(maxlen=40)
         self._nabiz = None
-        self._nabiz_t = None
         self._son_gsr = None
         self._son_t = 0.0
         self._son_gelis = 0.0
-
-    @property
-    def bitti(self):
-        return self.oynat and self._sanal_t is not None and not self._bek_olcum
-
-    def _al(self, bekleyen):
-        alinan = []
-        while bekleyen and (sayi(bekleyen[0].get("t")) or 0.0) <= self._sanal_t:
-            alinan.append(bekleyen.popleft())
-        return alinan
 
     def _isle(self, olcum, atim):
         for r in olcum:
@@ -170,20 +174,7 @@ class CanliOkuyucu:
                 self._atimlar.append(t)
 
     def ilerle(self):
-        olcum = self._olcum.yeni_satirlar()
-        atim = self._atim.yeni_satirlar()
-        if self.oynat:
-            self._bek_olcum.extend(olcum)
-            self._bek_atim.extend(atim)
-            if self._sanal_t is None:
-                if not self._bek_olcum:
-                    return
-                self._sanal_t = (sayi(self._bek_olcum[0].get("t")) or 0.0) + 20
-            else:
-                self._sanal_t += 1.0
-            olcum = self._al(self._bek_olcum)
-            atim = self._al(self._bek_atim)
-        self._isle(olcum, atim)
+        self._isle(self._olcum.yeni_satirlar(), self._atim.yeni_satirlar())
 
     def _guncel_nabiz(self):
         """Nabız her ölçümde yeniden hesaplanmaz, yumuşatılır ve son geçerli değer kısa bir
@@ -195,7 +186,6 @@ class CanliOkuyucu:
                 self._nabiz = yeni
             else:
                 self._nabiz += NABIZ_YUMUSATMA * (yeni - self._nabiz)
-            self._nabiz_t = self._son_t
         son_atim = self._atimlar[-1] if self._atimlar else None
         if self._nabiz is None or son_atim is None or self._son_t - son_atim > NABIZ_TUTMA_SN:
             self._nabiz = None
@@ -217,7 +207,7 @@ class CanliOkuyucu:
             "gsr": round(self._son_gsr, 1),
             # Kalibrasyon için: GSR elektrotları parmakta mı (açık devrede ~2050 mV okunur)
             "elektrot": self._son_gsr < ELEKTROT_YOK_MV,
-            # Kesilme: son atımdan bu yana geçen süre (atım hiç gelmediyse null) ve 2 sn'yi aştı mı
+            # Kesilme: son atımdan bu yana geçen süre (atım hiç gelmediyse null) ve NABIZ_KESIK_SN'yi aştı mı
             "atimsiz_sn": None if atimsiz is None else round(atimsiz, 1),
             "nabiz_kesik": atimsiz is None or atimsiz > NABIZ_KESIK_SN,
         }

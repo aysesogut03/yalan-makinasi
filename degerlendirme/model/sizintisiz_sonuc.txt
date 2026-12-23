@@ -1,0 +1,20 @@
+Tüm veriyle öğrenilmiş ağırlık (sızıntılı): GSR 0.33 / nabız 0.67
+
+xm926 için ağırlık (mgbck+gdfqa ile öğrenildi): GSR 0.32 / nabız 0.68
+  2 tur (74 kişi): sızıntısız %45   (sızıntılı ağırlıkla %46)
+  3 tur (74 kişi): sızıntısız %59   (sızıntılı ağırlıkla %60)
+  4 tur (74 kişi): sızıntısız %61   (sızıntılı ağırlıkla %61)
+  5 tur (74 kişi): sızıntısız %66   (sızıntılı ağırlıkla %66)
+  6 tur (74 kişi): sızıntısız %67   (sızıntılı ağırlıkla %67)
+  8 tur (74 kişi): sızıntısız %74   (sızıntılı ağırlıkla %74)
+
+mgbck için ağırlık (xm926+gdfqa ile öğrenildi): GSR 0.32 / nabız 0.68
+  2 tur (36 kişi): sızıntısız %49   (sızıntılı ağırlıkla %50)
+  3 tur (35 kişi): sızıntısız %49   (sızıntılı ağırlıkla %50)
+  4 tur (24 kişi): sızıntısız %57   (sızıntılı ağırlıkla %58)
+
+gdfqa için ağırlık (xm926+mgbck ile öğrenildi): GSR 0.35 / nabız 0.65
+  2 tur (36 kişi): sızıntısız %58   (sızıntılı ağırlıkla %60)
+  3 tur (36 kişi): sızıntısız %68   (sızıntılı ağırlıkla %68)
+  4 tur (29 kişi): sızıntısız %62   (sızıntılı ağırlıkla %63)
+

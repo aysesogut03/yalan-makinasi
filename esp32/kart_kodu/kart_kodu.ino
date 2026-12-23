@@ -7,8 +7,7 @@
 // v8.1: ekran 180 derece döndürüldü, yeni tasarım, GSR grafiği otomatik ölçekli
 // v8.2: nabız grafiği yeniden atım atım dalga (v7.5 gibi)
 // v8.3: nabız dalgası tam genişlik 12.6 sn (v7.5 gibi), sayılan atım yeşil, atılan sinyal kırmızı işaret, ATIM/ATILAN sayaçları, GSR grafiği aynı hızda
-// 22 Aralık: ekran 90 derece sola döndürüldü (setRotation 2). Yerleşim yatay (320x240) çizildiği için
-//            dik ekranda sağ taraf kesilir; yatay görünüm için setRotation(3) yapın.
+// Ekran yataydır (320x240, setRotation 3). Dik çevrilirse yerleşimin sağ tarafı kesilir.
 //
 // v7.5'ten farkları:
 //  1) BEKLIYOR ve ESP içi 15 sn KALIBRASYON durumları kaldırıldı; açılıştan hemen sonra
@@ -1144,7 +1143,7 @@ void setup() {
   analogSetPinAttenuation(GSR_PIN, ADC_11db);
 
   tft.begin();
-  tft.setRotation(2);
+  tft.setRotation(3);
 
   atimKuyrugu = xQueueCreate(16, sizeof(uint32_t));
 

@@ -1,0 +1,54 @@
+====================================================================================================
+1) TUR SAYISINA GÖRE BAŞARI (5 kart, şans %20; gizli kartın sırası, şans 3,0)
+====================================================================================================
+
+gdfqa:
+  1 tur ( 36 kişi): bulma %55.6  (kişiler arası ±16)  ort. sıra 1.81
+  2 tur ( 36 kişi): bulma %61.3  (kişiler arası ±14)  ort. sıra 1.67
+  3 tur ( 36 kişi): bulma %65.9  (kişiler arası ±14)  ort. sıra 1.53
+  4 tur ( 29 kişi): bulma %63.7  (kişiler arası ±16)  ort. sıra 1.56
+
+mgbck:
+  1 tur ( 36 kişi): bulma %36.1  (kişiler arası ±16)  ort. sıra 2.08
+  2 tur ( 36 kişi): bulma %51.5  (kişiler arası ±14)  ort. sıra 2.05
+  3 tur ( 35 kişi): bulma %50.4  (kişiler arası ±14)  ort. sıra 1.96
+  4 tur ( 24 kişi): bulma %61.2  (kişiler arası ±17)  ort. sıra 1.77
+
+xm926:
+  1 tur ( 74 kişi): bulma %41.9  (kişiler arası ±11)  ort. sıra 2.00
+  2 tur ( 74 kişi): bulma %45.0  (kişiler arası ±10)  ort. sıra 1.92
+  3 tur ( 74 kişi): bulma %58.3  (kişiler arası ±10)  ort. sıra 1.74
+  4 tur ( 74 kişi): bulma %60.8  (kişiler arası ±9)  ort. sıra 1.60
+  5 tur ( 74 kişi): bulma %68.8  (kişiler arası ±9)  ort. sıra 1.51
+  6 tur ( 74 kişi): bulma %72.2  (kişiler arası ±8)  ort. sıra 1.45
+  7 tur ( 74 kişi): bulma %73.4  (kişiler arası ±8)  ort. sıra 1.42
+  8 tur ( 74 kişi): bulma %74.0  (kişiler arası ±9)  ort. sıra 1.42
+
+====================================================================================================
+2) GÜVEN: 1. ile 2. kartın skor farkına göre tahminin doğru çıkma oranı
+   Grup sınırları EĞİTİM veri setlerinden (üçte birlikler), oranlar dışarıda bırakılan veri setinde.
+====================================================================================================
+
+3 tur:
+  test gdfqa  (sınırlar mgbck+xm926: 0.30 / 0.75): fark < 0.30 → %39   0.30–0.75 → %65   ≥ 0.75 → %84   (genel %66)
+  test mgbck  (sınırlar gdfqa+xm926: 0.33 / 0.81): fark < 0.33 → %39   0.33–0.81 → %39   ≥ 0.81 → %77   (genel %50)
+  test xm926  (sınırlar gdfqa+mgbck: 0.33 / 0.81): fark < 0.33 → %43   0.33–0.81 → %52   ≥ 0.81 → %81   (genel %58)
+
+5 tur:
+  test xm926  (sınırlar xm926 kişilerin yarısı: 0.22 / 0.64): fark < 0.22 → %44   0.22–0.64 → %70   ≥ 0.64 → %88   (genel %70)
+
+====================================================================================================
+3) ÖNERİLEN SABİT GRUPLAR (üç eğitim setinin birlikte üçte birlikleri, yuvarlanmış) ve her veri setinde oranlar
+====================================================================================================
+
+3 tur: gruplar fark < 0.3 (düşük), 0.3–0.8 (orta), ≥ 0.8 (yüksek)
+  gdfqa : düşük % 39 (27% test)  orta % 66 (35%)  yüksek % 85 (38%)
+  mgbck : düşük % 39 (36% test)  orta % 39 (34%)  yüksek % 77 (30%)
+  xm926 : düşük % 43 (32% test)  orta % 52 (36%)  yüksek % 81 (32%)
+  hepsi : düşük % 41  orta % 52  yüksek % 81
+  karşılaştırma: en yüksek skor ŞÜPHELİ sınırının (0,43) üstündeyse %61 doğru (91% test), altındaysa %32
+
+5 tur: gruplar fark < 0.3 (düşük), 0.3–0.7 (orta), ≥ 0.7 (yüksek)
+  xm926 : düşük % 48 (38% test)  orta % 70 (30%)  yüksek % 91 (32%)
+  hepsi : düşük % 48  orta % 70  yüksek % 91
+  karşılaştırma: en yüksek skor ŞÜPHELİ sınırının (0,43) üstündeyse %74 doğru (79% test), altındaysa %51

@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
 import { api, tokenli } from './api';
 
-// Kart testi (README.md, 7. bölüm). Akış backend'de yürür (backend/kart_testi_akisi.py);
-// tahmin kart_testi/kart_degerlendir.py'den gelir. Arayüz yalnızca
+// Kart testi (README.md, 7. bölüm). Akış backend'de yürür (backend/kart_testi/);
+// tahmin degerlendirme/kart_degerlendir.py'den gelir. Arayüz yalnızca
 // yönlendirir ve gösterir: burada hiçbir skor hesaplanmaz.
 
 export interface KartAyarlari {
@@ -172,7 +172,6 @@ export const kartTestiService = {
   varsayilan: async (): Promise<KartAyarlari> => (await api.get('/kart-testi/varsayilan')).data,
   ac: async (kisiKodu: string, degisiklik: Partial<KartAyarlari>): Promise<EtkinKartTesti> =>
     (await api.post('/kart-testi', { kisi_kodu: kisiKodu, degisiklik })).data,
-  aktif: async (): Promise<EtkinKartTesti | null> => (await api.get('/kart-testi/aktif')).data,
   baslat: async (): Promise<EtkinKartTesti> => (await api.post('/kart-testi/aktif/baslat')).data,
   bozuldu: async (): Promise<{ sira: number | null }> => (await api.post('/kart-testi/aktif/bozuldu')).data,
   durdur: async (): Promise<EtkinKartTesti> => (await api.post('/kart-testi/aktif/durdur')).data,
